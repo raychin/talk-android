@@ -137,21 +137,21 @@ class ContactsViewModel @Inject constructor(
                     // fix: portal 获取失败，不影响使用 by ray on 2026/03/24
                     try {
                         _portals.value = repository.getPortals(currentUser, lang)
+                        
+                        portals = _portals
+                        portals.value?.ocs?.data?.forEach { it ->
+                            run {
+                                val testPortal = AutocompleteUser(
+                                    it.sa_id.toString(),
+                                    it.sa_mob_name,
+                                    "portal",
+                                    it
+                                )
+                                contactsList?.add(testPortal)
+                            }
+                        }
                     } catch (e: Exception) {
                         Log.e("Ray", "Failed to fetch portals", e)
-                    }
-                }
-                portals = _portals
-
-                portals.value?.ocs?.data?.forEach { it ->
-                    run {
-                        val testPortal = AutocompleteUser(
-                            it.sa_id.toString(),
-                            it.sa_mob_name,
-                            "portal",
-                            it
-                        )
-                        contactsList?.add(testPortal)
                     }
                 }
 
