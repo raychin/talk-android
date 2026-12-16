@@ -24,6 +24,7 @@ import com.nextcloud.talk.models.json.chat.ReadStatus
 import com.nextcloud.talk.models.json.converters.EnumSystemMessageTypeConverter
 import com.nextcloud.talk.utils.ApiUtils
 import com.nextcloud.talk.utils.CapabilitiesUtil
+import com.nextcloud.talk.utils.Mimetype
 import com.stfalcon.chatkit.commons.models.IUser
 import com.stfalcon.chatkit.commons.models.MessageContentType
 import java.security.MessageDigest
@@ -258,6 +259,20 @@ data class ChatMessage(
                     selectedIndividualHashMap = individualHashMap
                     if (!isVoiceMessage) {
                         if (activeUser != null && activeUser!!.baseUrl != null) {
+                            // GIF 使用原始文件 URL（preview 端点只返回静态首帧），由 loadImage 走动画解码；
+                            // 其余图片仍用服务端 preview 缩略图。
+                            if (
+                                Mimetype.IMAGE_GIF == individualHashMap["mimetype"] &&
+                                !activeUser!!.userId.isNullOrEmpty() &&
+                                !individualHashMap["path"].isNullOrEmpty()
+                            ) {
+                                val originalUrl = ApiUtils.getUrlForFileDownload(
+                                    activeUser!!.baseUrl!!,
+                                    activeUser!!.userId!!,
+                                    individualHashMap["path"]!!.trimStart('/')
+                                )
+                                return "$originalUrl#$GIF_URL_MARKER"
+                            }
                             return ApiUtils.getUrlForFilePreviewWithFileId(
                                 activeUser!!.baseUrl!!,
                                 individualHashMap["id"]!!,
@@ -476,6 +491,9 @@ data class ChatMessage(
     companion object {
         private const val TAG = "ChatMessage"
         private const val MILLIES: Long = 1000L
+
+        // 附加在 GIF 原始文件 URL fragment 上的标记，供 loadImage 识别并启用动画解码
+        const val GIF_URL_MARKER = "isGif=1"
 
         private const val REGEX_STRING_DEFAULT =
             """(\s|\n|^)(https?:\/\/)((?:[-A-Z0-9+_]+\.)+[-A-Z]+(?:\/[-A-Z0-9+&@#%?=~_|!:,.;()]*)*)(\s|\n|$)"""

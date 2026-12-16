@@ -29,7 +29,7 @@ import com.nextcloud.talk.chat.ChatActivity
 import com.nextcloud.talk.chat.data.model.ChatMessage
 import com.nextcloud.talk.databinding.ItemCustomIncomingLocationMessageBinding
 import com.nextcloud.talk.extensions.configureQuotedMessageImageSize
-import com.nextcloud.talk.extensions.loadRoundedImageFor8px
+import com.nextcloud.talk.extensions.loadMessageImage
 import com.nextcloud.talk.ui.theme.ViewThemeUtils
 import com.nextcloud.talk.utils.ApiUtils
 import com.nextcloud.talk.utils.ChatMessageUtils
@@ -167,7 +167,11 @@ class IncomingLocationMessageViewHolder(incomingView: View, payload: Any) :
                     parentChatMessage.imageUrl?.let {
                         binding.messageQuote.quotedMessageImage.visibility = View.VISIBLE
                         binding.messageQuote.quotedMessageImage.configureQuotedMessageImageSize(context)
-                        binding.messageQuote.quotedMessageImage.loadRoundedImageFor8px(it) {
+                        binding.messageQuote.quotedMessageImage.loadMessageImage(
+                            parentChatMessage,
+                            it,
+                            message.activeUser
+                        ) {
                             addHeader(
                                 "Authorization",
                                 ApiUtils.getCredentials(message.activeUser!!.username, message.activeUser!!.token)!!

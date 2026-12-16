@@ -12,6 +12,7 @@ package com.nextcloud.talk.extensions
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
@@ -45,7 +46,9 @@ import coil.transform.CircleCropTransformation
 import coil.transform.RoundedCornersTransformation
 import com.google.android.flexbox.FlexboxLayout
 import com.nextcloud.talk.R
+import com.nextcloud.talk.application.NextcloudTalkApplication
 import com.nextcloud.talk.chat.data.model.ChatMessage
+import com.nextcloud.talk.chat.data.model.ChatMessage.Companion.GIF_URL_MARKER
 import com.nextcloud.talk.data.user.model.User
 import com.nextcloud.talk.models.domain.ConversationModel
 import com.nextcloud.talk.models.json.conversations.Conversation
@@ -53,7 +56,17 @@ import com.nextcloud.talk.models.json.conversations.ConversationEnums
 import com.nextcloud.talk.ui.theme.ViewThemeUtils
 import com.nextcloud.talk.utils.ApiUtils
 import com.nextcloud.talk.utils.DisplayUtils
+import com.nextcloud.talk.utils.Mimetype
 import com.nextcloud.talk.utils.TextDrawable
+import io.reactivex.disposables.Disposables
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import pl.droidsonroids.gif.GifDrawable
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
 import kotlin.math.min
 
@@ -250,6 +263,35 @@ fun ImageView.loadThumbnail(url: String, user: User): io.reactivex.disposables.D
 }
 
 fun ImageView.loadImage(url: String, user: User, placeholder: Drawable? = null): io.reactivex.disposables.Disposable {
+    val isGif = url.contains(GIF_URL_MARKER)
+
+    if (isGif) {
+        // 正文大图 GIF：复用引用图/全屏页的 cacheDir/<fileName> 缓存，二次进入本地直出
+        val downloadUrl = url.substringBeforeLast('#')
+        val fileName = Uri.decode(downloadUrl.substringAfterLast('/'))
+        if (fileName.isNotEmpty() &&
+            !user.baseUrl.isNullOrEmpty() &&
+            !user.userId.isNullOrEmpty() &&
+            !user.username.isNullOrEmpty() &&
+            !user.token.isNullOrEmpty()
+        ) {
+            downloadAndShowGif(downloadUrl, fileName, user) {
+                // 下载失败回退：Coil 直接加载原始 GIF（不加圆角，保留动画）
+                context.imageLoader.enqueue(
+                    ImageRequest.Builder(context)
+                        .data(downloadUrl)
+                        .crossfade(false)
+                        .target(this)
+                        .apply {
+                            ApiUtils.getCredentials(user.username, user.token)?.let { addHeader("Authorization", it) }
+                        }
+                        .build()
+                )
+            }
+        }
+        return Disposables.empty()
+    }
+
     var finalPlaceholder = placeholder
     if (finalPlaceholder == null) {
         finalPlaceholder = ContextCompat.getDrawable(context!!, R.drawable.ic_mimetype_file)
@@ -261,15 +303,14 @@ fun ImageView.loadImage(url: String, user: User, placeholder: Drawable? = null):
         .target(this)
         .placeholder(finalPlaceholder)
         .error(finalPlaceholder)
-        .transformations(RoundedCornersTransformation(ROUNDING_PIXEL, ROUNDING_PIXEL, ROUNDING_PIXEL, ROUNDING_PIXEL))
+        .transformations(
+            RoundedCornersTransformation(ROUNDING_PIXEL, ROUNDING_PIXEL, ROUNDING_PIXEL, ROUNDING_PIXEL)
+        )
 
     if (url.startsWith(user.baseUrl!!) &&
         (url.contains("index.php/core/preview") || url.contains("/avatar/"))
     ) {
-        requestBuilder.addHeader(
-            "Authorization",
-            ApiUtils.getCredentials(user.username, user.token)!!
-        )
+        requestBuilder.addHeader("Authorization", ApiUtils.getCredentials(user.username, user.token)!!)
     }
 
     return DisposableWrapper(context.imageLoader.enqueue(requestBuilder.build()))
@@ -540,3 +581,121 @@ fun ImageView.loadRoundedImageFor8px(
         .build()
     return imageLoader.enqueue(request)
 }
+
+/**
+ * 加载消息中的图片（含引用消息缩略图）：
+ * - 普通图片：沿用 Coil + 圆角变换，加载服务端 preview 缩略图；
+ * - GIF 图片：下载原始 GIF 到 cacheDir，使用 GifDrawable 播放动画。
+ *   这样与全屏预览页（FullScreenImageActivity）使用同一份原始文件和同一个播放引擎，
+ *   避免 Coil 的 RoundedCornersTransformation 把 GIF 强制解码成静态首帧。
+ *
+ * @param message 图片所属的 ChatMessage（从其 selectedIndividualHashMap 读取真实文件信息）
+ * @param previewUrl 服务端 preview URL（非 GIF 时使用）
+ * @param activeUser 用于下载原始文件时进行鉴权
+ */
+fun ImageView.loadMessageImage(
+    message: ChatMessage,
+    previewUrl: String,
+    activeUser: User?,
+    imageLoader: ImageLoader = context.imageLoader,
+    builder: ImageRequest.Builder.() -> Unit = {}
+): Disposable? {
+    val originalFileName = message.selectedIndividualHashMap?.get(KEY_NAME)
+    val originalFilePath = message.selectedIndividualHashMap?.get(KEY_PATH)
+    val mimetype = message.selectedIndividualHashMap?.get(KEY_MIMETYPE)
+
+    if (
+        mimetype == Mimetype.IMAGE_GIF &&
+        !originalFileName.isNullOrEmpty() &&
+        !originalFilePath.isNullOrEmpty() &&
+        !activeUser?.baseUrl.isNullOrEmpty() &&
+        !activeUser?.userId.isNullOrEmpty() &&
+        !activeUser?.username.isNullOrEmpty() &&
+        !activeUser?.token.isNullOrEmpty()
+    ) {
+        loadGifIntoImageView(originalFileName, originalFilePath, activeUser, previewUrl, imageLoader, builder)
+        return null
+    }
+
+    return loadRoundedImageFor8px(previewUrl, imageLoader, builder)
+}
+
+/**
+ * 下载原始 GIF 到 cacheDir（复用全屏预览页的文件名约定）并用 GifDrawable 播放。
+ * 若本地缓存已存在则直接显示，避免重复下载。下载失败时回退到 Coil 缩略图。
+ */
+private fun ImageView.loadGifIntoImageView(
+    fileName: String,
+    remotePath: String,
+    user: User,
+    previewUrl: String,
+    imageLoader: ImageLoader,
+    builder: ImageRequest.Builder.() -> Unit
+) {
+    val downloadUrl = ApiUtils.getUrlForFileDownload(user.baseUrl!!, user.userId!!, remotePath.trimStart('/'))
+    downloadAndShowGif(downloadUrl, fileName, user) {
+        loadRoundedImageFor8px(previewUrl, imageLoader, builder)
+    }
+}
+
+/**
+ * 下载原始 GIF 到 cacheDir（与全屏预览页共用文件名约定）并用 GifDrawable 播放。
+ * 缓存命中时直接显示；失败时回调 onFailure 由调用方决定回退方式。
+ */
+private fun ImageView.downloadAndShowGif(
+    downloadUrl: String,
+    fileName: String,
+    user: User,
+    onFailure: () -> Unit
+) {
+    val cachedFile = File(context.cacheDir, fileName)
+    if (cachedFile.exists()) {
+        showGifDrawable(cachedFile)
+        return
+    }
+
+    CoroutineScope(Dispatchers.IO).launch {
+        try {
+            val requestBuilder = Request.Builder().url(downloadUrl)
+            ApiUtils.getCredentials(user.username, user.token)?.let {
+                requestBuilder.header("Authorization", it)
+            }
+            val okHttpClient = NextcloudTalkApplication.sharedApplication?.okHttpClient ?: return@launch
+            okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
+                if (response.isSuccessful) {
+                    val body = response.body ?: return@use
+                    val tmpFile = File(context.cacheDir, fileName + "_")
+                    FileOutputStream(tmpFile).use { output ->
+                        body.byteStream().use { input -> input.copyTo(output) }
+                    }
+                    tmpFile.renameTo(cachedFile)
+                }
+            }
+            withContext(Dispatchers.Main) {
+                if (cachedFile.exists()) showGifDrawable(cachedFile) else onFailure()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to download GIF $fileName, fallback", e)
+            withContext(Dispatchers.Main) { onFailure() }
+        }
+    }
+}
+
+private fun ImageView.showGifDrawable(file: File) {
+    try {
+        // 复用 ViewHolder 时先释放旧的 GifDrawable，避免动画继续占用资源
+        (drawable as? GifDrawable)?.let {
+            if (!it.isRecycled) {
+                it.stop()
+                it.recycle()
+            }
+        }
+        setImageDrawable(GifDrawable(file.absolutePath))
+    } catch (e: Exception) {
+        Log.w(TAG, "Failed to create GifDrawable from ${file.absolutePath}", e)
+    }
+}
+
+private const val KEY_NAME = "name"
+private const val KEY_PATH = "path"
+private const val KEY_MIMETYPE = "mimetype"
