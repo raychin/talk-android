@@ -9,6 +9,7 @@ package com.nextcloud.talk.data.database.model
 
 enum class SendStatus {
     PENDING,
+    SENDING,
     SENT_PENDING_ACK,
     FAILED
 }

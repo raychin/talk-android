@@ -42,6 +42,13 @@ class DummyChatMessagesDaoImpl : ChatMessagesDao {
         threadId: Long?
     ): Flow<ChatMessageEntity> = flowOf()
 
+    override suspend fun claimMessageForSending(
+        internalConversationId: String,
+        referenceId: String
+    ): Int = 0
+
+    override suspend fun resetStuckSendingMessages(): Int = 0
+
     override suspend fun upsertChatMessages(chatMessages: List<ChatMessageEntity>) {
         /* */
     }

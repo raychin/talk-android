@@ -49,6 +49,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import javax.inject.Inject
 
@@ -115,6 +117,13 @@ class OfflineFirstChatRepository @Inject constructor(
     private var itIsPaused = false
     private lateinit var scope: CoroutineScope
 
+    /**
+     * 防止断网重连后重复发送消息：
+     * - sendMessageMutex：保证 sendUnsentChatMessages 串行执行，避免网络抖动时多次触发并发重发。
+     * - 真正的幂等由数据库 CAS (claimMessageForSending) 保证，见 sendChatMessage。
+     */
+    private val sendMessageMutex = Mutex()
+
     lateinit var internalConversationId: String
     private lateinit var conversationModel: ConversationModel
     private lateinit var credentials: String
@@ -148,6 +157,8 @@ class OfflineFirstChatRepository @Inject constructor(
     private fun loadInitialMessages(withNetworkParams: Bundle): Job =
         scope.launch {
             Log.d(TAG, "---- loadInitialMessages ------------")
+            // 重置上次进程残留的 SENDING 消息为 FAILED，使其可被重新认领发送
+            chatDao.resetStuckSendingMessages()
             newXChatLastCommonRead = conversationModel.lastCommonReadMessage
 
             Log.d(TAG, "conversationModel.internalId: " + conversationModel.internalId)
@@ -892,95 +903,109 @@ class OfflineFirstChatRepository @Inject constructor(
         }
 
         return flow {
-            val response = network.sendChatMessage(
-                credentials,
-                url,
-                message,
-                displayName,
-                replyTo,
-                sendWithoutNotification,
-                referenceId,
-                threadTitle
-            )
-
-            if (!REAL_TIME_UPDATE) {
-                //* 发送消息不能即时更新，原始逻辑
-                val chatMessageModel = response.ocs?.data?.asModel()
-
-                val sentMessage = if (this@OfflineFirstChatRepository::internalConversationId.isInitialized) {
-                    chatDao
-                        .getTempMessageForConversation(
-                            internalConversationId,
-                            referenceId,
-                            threadId
-                        ).firstOrNull()
-                } else {
-                    null
+            // 数据库原子认领（CAS）：只有成功把 PENDING/FAILED 置为 SENDING 的调用才真正发送。
+            // SQLite 单条 UPDATE 是原子的，可彻底防止断网重连多个触发源重复发送同一消息。
+            if (this@OfflineFirstChatRepository::internalConversationId.isInitialized) {
+                val claimed = chatDao.claimMessageForSending(internalConversationId, referenceId)
+                if (claimed == 0) {
+                    Log.d(TAG, "Message $referenceId already claimed/sent by another flow, skipping")
+                    emit(Result.success(null))
+                    return@flow
                 }
-
-                sentMessage?.let {
-                    it.sendStatus = SendStatus.SENT_PENDING_ACK
-                    chatDao.updateChatMessage(it)
-                }
-
-                Log.d(TAG, "sending chat message origin succeeded: " + message)
-                emit(Result.success(chatMessageModel))
-                // 原始逻辑执行完，不会执行后续逻辑
-                return@flow
             }
 
-            // fix: 发送消息无法即时更新问题
-            val chatMessageJson = response.ocs?.data
-            val chatMessageModel = chatMessageJson?.asModel()
-
-            if (chatMessageJson != null && this@OfflineFirstChatRepository::internalConversationId.isInitialized) {
-                // 1. 从 adapter 移除临时消息（通过 removeMessageFlow，按临时消息 id 查找删除）
-                val tempMessage = chatDao.getTempMessageForConversation(
-                    internalConversationId,
+            try {
+                val response = network.sendChatMessage(
+                    credentials,
+                    url,
+                    message,
+                    displayName,
+                    replyTo,
+                    sendWithoutNotification,
                     referenceId,
-                    threadId
-                ).firstOrNull()
-                tempMessage?.let {
-                    _removeMessageFlow.emit(it.asModel())
-                }
-
-                // 2. 从 DB 删除临时消息
-                chatDao.deleteTempChatMessages(
-                    internalConversationId,
-                    listOf(referenceId)
+                    threadTitle
                 )
 
-                // 3. 将确认消息插入 DB
-                val confirmedEntity = chatMessageJson.asEntity(currentUser.id!!)
-                Log.e("RayMessage", "----ddd-------${confirmedEntity}")
-                chatDao.upsertChatMessage(confirmedEntity)
+                if (!REAL_TIME_UPDATE) {
+                    //* 发送消息不能即时更新，原始逻辑
+                    val chatMessageModel = response.ocs?.data?.asModel()
 
-                // 4. 将确认消息添加到 adapter（通过 _messageFlow）
-                val confirmedModel = confirmedEntity.asModel()
-                confirmedModel.readStatus = ReadStatus.SENT
-                val triple = Triple(true, false, listOf(confirmedModel))
-                _messageFlow.emit(triple)
-            } else {
-                // 降级处理：服务器返回数据为空，仅更新发送状态
-                val sentMessage = if (this@OfflineFirstChatRepository::internalConversationId.isInitialized) {
-                    chatDao.getTempMessageForConversation(
+                    val sentMessage = if (this@OfflineFirstChatRepository::internalConversationId.isInitialized) {
+                        chatDao
+                            .getTempMessageForConversation(
+                                internalConversationId,
+                                referenceId,
+                                threadId
+                            ).firstOrNull()
+                    } else {
+                        null
+                    }
+
+                    sentMessage?.let {
+                        it.sendStatus = SendStatus.SENT_PENDING_ACK
+                        chatDao.updateChatMessage(it)
+                    }
+
+                    Log.d(TAG, "sending chat message origin succeeded: " + message)
+                    emit(Result.success(chatMessageModel))
+                    // 原始逻辑执行完，不会执行后续逻辑
+                    return@flow
+                }
+
+                // fix: 发送消息无法即时更新问题
+                val chatMessageJson = response.ocs?.data
+                val chatMessageModel = chatMessageJson?.asModel()
+
+                if (chatMessageJson != null && this@OfflineFirstChatRepository::internalConversationId.isInitialized) {
+                    // 1. 从 adapter 移除临时消息（通过 removeMessageFlow，按临时消息 id 查找删除）
+                    val tempMessage = chatDao.getTempMessageForConversation(
                         internalConversationId,
                         referenceId,
                         threadId
                     ).firstOrNull()
+                    tempMessage?.let {
+                        _removeMessageFlow.emit(it.asModel())
+                    }
+
+                    // 2. 从 DB 删除临时消息
+                    chatDao.deleteTempChatMessages(
+                        internalConversationId,
+                        listOf(referenceId)
+                    )
+
+                    // 3. 将确认消息插入 DB
+                    val confirmedEntity = chatMessageJson.asEntity(currentUser.id!!)
+                    Log.e("RayMessage", "----ddd-------${confirmedEntity}")
+                    chatDao.upsertChatMessage(confirmedEntity)
+
+                    // 4. 将确认消息添加到 adapter（通过 _messageFlow）
+                    val confirmedModel = confirmedEntity.asModel()
+                    confirmedModel.readStatus = ReadStatus.SENT
+                    val triple = Triple(true, false, listOf(confirmedModel))
+                    _messageFlow.emit(triple)
                 } else {
-                    null
+                    // 降级处理：服务器返回数据为空，仅更新发送状态
+                    val sentMessage = if (this@OfflineFirstChatRepository::internalConversationId.isInitialized) {
+                        chatDao.getTempMessageForConversation(
+                            internalConversationId,
+                            referenceId,
+                            threadId
+                        ).firstOrNull()
+                    } else {
+                        null
+                    }
+                    sentMessage?.let {
+                        it.sendStatus = SendStatus.SENT_PENDING_ACK
+                        chatDao.updateChatMessage(it)
+                    }
                 }
-                sentMessage?.let {
-                    it.sendStatus = SendStatus.SENT_PENDING_ACK
-                    chatDao.updateChatMessage(it)
-                }
+
+                Log.d(TAG, "sending chat message succeeded: $message")
+                // chatMessageModel?.readStatus = ReadStatus.SENT
+                emit(Result.success(chatMessageModel))
+            } finally {
+                // 状态由数据库 CAS 管理：成功为 SENT_PENDING_ACK，异常由 catch 置为 FAILED
             }
-
-            Log.d(TAG, "sending chat message succeeded: $message")
-            // chatMessageModel?.readStatus = ReadStatus.SENT
-            emit(Result.success(chatMessageModel))
-
         }
             .catch { e ->
                 Log.e(TAG, "Error when sending message", e)
@@ -1117,22 +1142,29 @@ class OfflineFirstChatRepository @Inject constructor(
         }
 
     override suspend fun sendUnsentChatMessages(credentials: String, url: String) {
-        val tempMessages = chatDao.getTempUnsentMessagesForConversation(internalConversationId, threadId).first()
-        tempMessages.sortedBy { it.internalId }.onEach {
-            sendChatMessage(
-                credentials,
-                url,
-                it.message,
-                it.actorDisplayName,
-                it.parentMessageId?.toIntOrZero() ?: 0,
-                it.silent,
-                it.referenceId.orEmpty(),
-                null
-            ).collect { result ->
-                if (result.isSuccess) {
-                    Log.d(TAG, "Sent temp message")
-                } else {
-                    Log.e(TAG, "Failed to send temp message")
+        // 互斥锁：网络抖动导致 connectionGained 多次触发时，保证重发流程串行执行，
+        // 避免多个协程同时读取同一批 PENDING 消息造成重复发送
+        sendMessageMutex.withLock {
+            val tempMessages = chatDao.getTempUnsentMessagesForConversation(internalConversationId, threadId).first()
+            tempMessages.sortedBy { it.internalId }.onEach { message ->
+                val referenceId = message.referenceId.orEmpty()
+                // 幂等由 sendChatMessage 内的数据库 CAS (claimMessageForSending) 保证：
+                // 查询已排除 SENDING 状态，且 CAS 确保同一消息只有一个发送请求
+                sendChatMessage(
+                    credentials,
+                    url,
+                    message.message,
+                    message.actorDisplayName,
+                    message.parentMessageId?.toIntOrZero() ?: 0,
+                    message.silent,
+                    referenceId,
+                    null
+                ).collect { result ->
+                    if (result.isSuccess) {
+                        Log.d(TAG, "Sent temp message")
+                    } else {
+                        Log.e(TAG, "Failed to send temp message")
+                    }
                 }
             }
         }

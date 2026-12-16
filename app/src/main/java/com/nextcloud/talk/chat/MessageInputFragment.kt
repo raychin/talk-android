@@ -140,6 +140,8 @@ class MessageInputFragment : Fragment() {
     private var hasScheduledMessages = false
     private lateinit var spreedCapabilities: SpreedCapability
     private var hasSharedText = false
+    // 网络恢复触发重发的时间戳，用于冷却期去重，避免网络抖动短时间内多次触发
+    private var lastConnectionGainedTime = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -284,14 +286,21 @@ class MessageInputFragment : Fragment() {
                     val connectionGained = (!wasOnline && isOnline)
                     Log.d(TAG, "isOnline: $isOnline\nwasOnline: $wasOnline\nconnectionGained: $connectionGained")
                     if (connectionGained) {
-                        messageInputViewModel.sendUnsentMessages(
-                            chatActivity.conversationUser!!.getCredentials(),
-                            ApiUtils.getUrlForChat(
-                                chatActivity.chatApiVersion,
-                                chatActivity.conversationUser!!.baseUrl!!,
-                                chatActivity.roomToken
+                        val now = SystemClock.elapsedRealtime()
+                        // 冷却期内重复的网络恢复事件直接忽略，避免网络抖动导致多次触发重发
+                        if (now - lastConnectionGainedTime >= CONNECTION_GAINED_COOLDOWN_MS) {
+                            lastConnectionGainedTime = now
+                            messageInputViewModel.sendUnsentMessages(
+                                chatActivity.conversationUser!!.getCredentials(),
+                                ApiUtils.getUrlForChat(
+                                    chatActivity.chatApiVersion,
+                                    chatActivity.conversationUser!!.baseUrl!!,
+                                    chatActivity.roomToken
+                                )
                             )
-                        )
+                        } else {
+                            Log.d(TAG, "Connection gained within cooldown, skip duplicate resend")
+                        }
                     }
                     handleUI(isOnline, connectionGained)
                     wasOnline = isOnline
@@ -1436,6 +1445,7 @@ class MessageInputFragment : Fragment() {
         private const val INCREMENT = 8f
         private const val CURSOR_KEY = "_cursor"
         private const val CONNECTION_ESTABLISHED_ANIM_DURATION: Long = 3000
+        private const val CONNECTION_GAINED_COOLDOWN_MS: Long = 2000L
         private const val FULLY_OPAQUE: Float = 1.0f
         private const val FULLY_TRANSPARENT: Float = 0.0f
         private const val OPACITY_DISABLED = 0.7f

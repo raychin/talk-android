@@ -166,6 +166,9 @@ class MessageInputViewModel :
         val referenceId = SendMessageUtils().generateReferenceId()
         Log.d(TAG, "Random SHA-256 Hash: $referenceId")
 
+        // 合并为单一顺序协程：先插入临时消息，完成后再发送网络请求。
+        // 避免原来两个并行 launch 导致 sendChatMessage 在临时消息尚未入库时就去更新状态，
+        // 造成消息残留 PENDING、网络恢复后被重复捞起重发。
         viewModelScope.launch {
             chatRepository.addTemporaryMessage(
                 message,
@@ -183,9 +186,7 @@ class MessageInputViewModel :
                     _sendChatMessageViewState.value = SendChatMessageErrorState(message)
                 }
             }
-        }
 
-        viewModelScope.launch {
             chatRepository.sendChatMessage(
                 credentials,
                 url,

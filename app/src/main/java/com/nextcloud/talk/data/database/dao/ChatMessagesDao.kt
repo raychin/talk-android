@@ -47,6 +47,7 @@ interface ChatMessagesDao {
         WHERE internalConversationId = :internalConversationId
         AND isTemporary = 1 
         AND sendStatus != 'SENT_PENDING_ACK'
+        AND sendStatus != 'SENDING'
         AND (:threadId IS NULL OR threadId = :threadId)
         ORDER BY timestamp DESC, id DESC
         """
@@ -55,6 +56,39 @@ interface ChatMessagesDao {
         internalConversationId: String,
         threadId: Long?
     ): Flow<List<ChatMessageEntity>>
+
+    /**
+     * 原子认领消息：仅当消息处于 PENDING/FAILED 时，将其置为 SENDING。
+     * 返回受影响行数，>0 表示当前调用成功认领，可以发送；0 表示已被认领或已发送。
+     * 单条 UPDATE 在 SQLite 中是原子的，可保证并发/串行下同一消息只有一次发送。
+     */
+    @Query(
+        """
+        UPDATE ChatMessages
+        SET sendStatus = 'SENDING'
+        WHERE internalConversationId = :internalConversationId
+        AND referenceId = :referenceId
+        AND isTemporary = 1
+        AND sendStatus IN ('PENDING', 'FAILED')
+        """
+    )
+    suspend fun claimMessageForSending(
+        internalConversationId: String,
+        referenceId: String
+    ): Int
+
+    /**
+     * 重置进程残留的 SENDING 消息为 FAILED，避免 App 被杀死后消息永久卡在 SENDING。
+     */
+    @Query(
+        """
+        UPDATE ChatMessages
+        SET sendStatus = 'FAILED'
+        WHERE isTemporary = 1
+        AND sendStatus = 'SENDING'
+        """
+    )
+    suspend fun resetStuckSendingMessages(): Int
 
     @Query(
         """
