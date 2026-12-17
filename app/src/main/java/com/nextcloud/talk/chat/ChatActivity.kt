@@ -4537,6 +4537,12 @@ class ChatActivity :
     private fun openMessageActionsDialog(iMessage: IMessage?) {
         val message = iMessage as ChatMessage
 
+        // 已隐藏/撤回的消息（显示 message_deleted_by_you）禁止长按/双击弹出操作菜单
+        if (message.isHidden) {
+            Log.d(TAG, "openMessageActionsDialog: hidden message, skip long click menu")
+            return
+        }
+
         if (message.isTemporary) {
             TempMessageActionsDialog(
                 this,
