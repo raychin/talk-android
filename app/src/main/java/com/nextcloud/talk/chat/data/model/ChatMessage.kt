@@ -160,6 +160,10 @@ data class ChatMessage(
 
     var extractedUrlToPreview: String? = null
 
+    // 缓存链接预览数据：ViewHolder 复用/重进会话时同步填充，避免“清空→异步请求→回填”导致 item 高度跳变闪烁
+    @JsonIgnore
+    var cachedLinkPreviewReference: com.nextcloud.talk.models.json.opengraph.Reference? = null
+
     // messageTypesToIgnore is weird. must be deleted by refactoring!!!
     @JsonIgnore
     var messageTypesToIgnore = listOf(

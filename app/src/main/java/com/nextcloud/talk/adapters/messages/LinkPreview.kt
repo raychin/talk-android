@@ -27,88 +27,108 @@ import io.reactivex.schedulers.Schedulers
 class LinkPreview {
 
     fun showLink(message: ChatMessage, ncApi: NcApi, binding: ReferenceInsideMessageBinding, context: Context) {
-        binding.referenceName.text = ""
-        binding.referenceDescription.text = ""
-        binding.referenceLink.text = ""
-        binding.referenceThumbImage.setImageDrawable(null)
+        if (message.extractedUrlToPreview.isNullOrEmpty()) {
+            clearPreview(binding)
+            return
+        }
 
-        if (!message.extractedUrlToPreview.isNullOrEmpty()) {
-            val credentials: String = ApiUtils.getCredentials(message.activeUser?.username, message.activeUser?.token)!!
-            val openGraphLink = ApiUtils.getUrlForOpenGraph(message.activeUser?.baseUrl!!)
-            ncApi.getOpenGraph(
-                credentials,
-                openGraphLink,
-                message.extractedUrlToPreview
-            )
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(object : Observer<OpenGraphOverall> {
-                    override fun onSubscribe(d: Disposable) {
-                        // unused atm
+        // 命中缓存：同步填充，避免清空 + 异步回包造成的 item 高度跳变闪烁
+        val cached = message.cachedLinkPreviewReference
+        if (cached != null) {
+            bindReference(cached, binding, context)
+            return
+        }
+
+        // 首次：清空后异步请求，回包写入缓存并填充
+        clearPreview(binding)
+        val credentials: String = ApiUtils.getCredentials(message.activeUser?.username, message.activeUser?.token)!!
+        val openGraphLink = ApiUtils.getUrlForOpenGraph(message.activeUser?.baseUrl!!)
+        ncApi.getOpenGraph(
+            credentials,
+            openGraphLink,
+            message.extractedUrlToPreview
+        )
+            .subscribeOn(Schedulers.io())
+            .observeOn(AndroidSchedulers.mainThread())
+            .subscribe(object : Observer<OpenGraphOverall> {
+                override fun onSubscribe(d: Disposable) {
+                    // unused atm
+                }
+
+                override fun onNext(openGraphOverall: OpenGraphOverall) {
+                    val reference = openGraphOverall.ocs?.data?.references?.entries?.iterator()?.next()?.value
+                    if (reference != null) {
+                        message.cachedLinkPreviewReference = reference
+                        bindReference(reference, binding, context)
                     }
+                }
 
-                    override fun onNext(openGraphOverall: OpenGraphOverall) {
-                        val reference = openGraphOverall.ocs?.data?.references?.entries?.iterator()?.next()?.value
+                override fun onError(e: Throwable) {
+                    Log.e(TAG, "failed to get openGraph data", e)
+                    clearPreview(binding)
+                }
 
-                        if (reference != null) {
-                            val referenceName = reference.openGraphObject?.name
-                            if (!referenceName.isNullOrEmpty()) {
-                                binding.referenceName.visibility = View.VISIBLE
-                                binding.referenceName.text = referenceName
-                            } else {
-                                binding.referenceName.visibility = View.GONE
-                            }
+                override fun onComplete() {
+                    // unused atm
+                }
+            })
+    }
 
-                            val referenceDescription = reference.openGraphObject?.description
-                            if (!referenceDescription.isNullOrEmpty()) {
-                                binding.referenceDescription.visibility = View.VISIBLE
-                                binding.referenceDescription.text = referenceDescription
-                            } else {
-                                binding.referenceDescription.visibility = View.GONE
-                            }
+    private fun clearPreview(binding: ReferenceInsideMessageBinding) {
+        binding.referenceName.visibility = View.GONE
+        binding.referenceDescription.visibility = View.GONE
+        binding.referenceLink.visibility = View.GONE
+        binding.referenceThumbImage.visibility = View.GONE
+    }
 
-                            val referenceLink = reference.openGraphObject?.link
-                            if (!referenceLink.isNullOrEmpty()) {
-                                binding.referenceLink.visibility = View.VISIBLE
-                                binding.referenceLink.text = referenceLink.replace(HTTPS_PROTOCOL, "")
-                            } else {
-                                binding.referenceLink.visibility = View.GONE
-                            }
+    private fun bindReference(
+        reference: com.nextcloud.talk.models.json.opengraph.Reference,
+        binding: ReferenceInsideMessageBinding,
+        context: Context
+    ) {
+        val referenceName = reference.openGraphObject?.name
+        if (!referenceName.isNullOrEmpty()) {
+            binding.referenceName.visibility = View.VISIBLE
+            binding.referenceName.text = referenceName
+        } else {
+            binding.referenceName.visibility = View.GONE
+        }
 
-                            val referenceThumbUrl = reference.openGraphObject?.thumb
-                            var backgroundId = R.drawable.link_text_background
-                            if (!referenceThumbUrl.isNullOrEmpty()) {
-                                binding.referenceThumbImage.visibility = View.VISIBLE
-                                binding.referenceThumbImage.load(referenceThumbUrl)
-                            } else {
-                                backgroundId = R.drawable.link_text_no_preview_background
-                                binding.referenceThumbImage.visibility = View.GONE
-                            }
-                            binding.referenceMetadataContainer.background = ContextCompat.getDrawable(
-                                binding.referenceMetadataContainer.context,
-                                backgroundId
-                            )
+        val referenceDescription = reference.openGraphObject?.description
+        if (!referenceDescription.isNullOrEmpty()) {
+            binding.referenceDescription.visibility = View.VISIBLE
+            binding.referenceDescription.text = referenceDescription
+        } else {
+            binding.referenceDescription.visibility = View.GONE
+        }
 
-                            binding.referenceWrapper.setOnClickListener {
-                                val browserIntent = Intent(Intent.ACTION_VIEW, referenceLink!!.toUri())
-                                browserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                context.startActivity(browserIntent)
-                            }
-                        }
-                    }
+        val referenceLink = reference.openGraphObject?.link
+        if (!referenceLink.isNullOrEmpty()) {
+            binding.referenceLink.visibility = View.VISIBLE
+            binding.referenceLink.text = referenceLink.replace(HTTPS_PROTOCOL, "")
+        } else {
+            binding.referenceLink.visibility = View.GONE
+        }
 
-                    override fun onError(e: Throwable) {
-                        Log.e(TAG, "failed to get openGraph data", e)
-                        binding.referenceName.visibility = View.GONE
-                        binding.referenceDescription.visibility = View.GONE
-                        binding.referenceLink.visibility = View.GONE
-                        binding.referenceThumbImage.visibility = View.GONE
-                    }
+        val referenceThumbUrl = reference.openGraphObject?.thumb
+        var backgroundId = R.drawable.link_text_background
+        if (!referenceThumbUrl.isNullOrEmpty()) {
+            binding.referenceThumbImage.visibility = View.VISIBLE
+            binding.referenceThumbImage.load(referenceThumbUrl)
+        } else {
+            backgroundId = R.drawable.link_text_no_preview_background
+            binding.referenceThumbImage.visibility = View.GONE
+        }
+        binding.referenceMetadataContainer.background = ContextCompat.getDrawable(
+            binding.referenceMetadataContainer.context,
+            backgroundId
+        )
 
-                    override fun onComplete() {
-                        // unused atm
-                    }
-                })
+        binding.referenceWrapper.setOnClickListener {
+            val link = referenceLink ?: return@setOnClickListener
+            val browserIntent = Intent(Intent.ACTION_VIEW, link.toUri())
+            browserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(browserIntent)
         }
     }
 

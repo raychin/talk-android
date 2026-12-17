@@ -18,11 +18,10 @@
     <com.google.android.material.imageview.ShapeableImageView
         android:id="@+id/referenceThumbImage"
         android:layout_width="@dimen/link_preview_width"
-        android:layout_height="wrap_content"
-        android:adjustViewBounds="true"
+        android:layout_height="@dimen/link_preview_height"
+        android:scaleType="centerCrop"
         android:background="@color/reply_background"
         android:visibility="gone"
-        android:maxHeight="@dimen/link_preview_height"
         app:shapeAppearanceOverlay="@style/LinkPreviewStyle"
         tools:ignore="ContentDescription"
         tools:src="@drawable/ic_add_attachment"
