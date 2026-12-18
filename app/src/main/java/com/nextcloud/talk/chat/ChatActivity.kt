@@ -671,6 +671,9 @@ class ChatActivity :
             }
         } else {
             handleIntent(intent)
+            // 复用实例时也要消费转发数据（onStart 已不再消费）
+            Log.d("CBChange", "onNewIntent: call handleSharedMessageIdsIfNeeded")
+            handleSharedMessageIdsIfNeeded()
         }
     }
 
@@ -693,8 +696,16 @@ class ChatActivity :
         sharedMessagesJson = extras?.getString(BundleKeys.KEY_FORWARD_MESSAGES_JSON)
         isSequentialMode = extras?.getBoolean(BundleKeys.KEY_FORWARD_SEQUENTIAL_MODE, false) == true
         forwardComment = extras?.getString(BundleKeys.KEY_FORWARD_COMMENT)
-        // 重置防抖标志，允许处理新的共享消息
-        hasHandledSharedMessages = sharedMessageIds.isNullOrEmpty()
+        // 防抖标志只由消费端 handleSharedMessageIdsIfNeeded 控制。
+        // 原逻辑用 sharedMessageIds.isNullOrEmpty() 初始化，转发时 messageIds 为空会误置 true，
+        // 导致整个转发内容被跳过、消息发不出去。
+        hasHandledSharedMessages = false
+        Log.d(
+            "CBChange",
+            "handleIntent: sharedMessageIds=${sharedMessageIds?.size}, " +
+                "sharedMessagesJson=${sharedMessagesJson?.length}, " +
+                "isSequentialMode=$isSequentialMode, forwardComment=${forwardComment?.length}"
+        )
 
         Log.d(TAG, "   roomToken = $roomToken")
         if (roomToken.isEmpty()) {
@@ -723,8 +734,13 @@ class ChatActivity :
         this.lifecycle.addObserver(AudioUtils)
         this.lifecycle.addObserver(chatViewModel)
 
-        // 合并转发功能 add by ray on 2026/04/22
-        handleSharedMessageIdsIfNeeded()
+        // 合并转发功能已移至 initObservers 的 conversation 就绪后处理，
+        // 避免 onStart 早于异步数据就绪（conversationModel.token 未初始化）导致入库失败。
+        Log.d(
+            "CBChange",
+            "onStart: hasHandledSharedMessages=$hasHandledSharedMessages, " +
+                "sharedMessagesJson=${sharedMessagesJson?.length}"
+        )
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -742,19 +758,27 @@ class ChatActivity :
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun handleSharedMessageIdsIfNeeded() {
-        // 防抖检查：如果已经处理过或没有消息ID，直接返回
+        // 防抖检查：已经处理过则直接返回
         if (hasHandledSharedMessages) {
-            Log.d(TAG, "handleSharedMessageIdsIfNeeded already executed, skipping")
+            Log.d("CBChange", "handleSharedMessageIdsIfNeeded: already handled, skip")
             return
         }
 
-        // 立即设置标志位，防止重复调用
+        // 以实际发送内容 sharedMessagesJson 为准判断是否有转发数据。
+        // 原逻辑用 sharedMessageIds.isNullOrEmpty() 初始化防抖标志，messageIds 为空时会误跳过整个发送。
+        if (sharedMessagesJson.isNullOrEmpty()) {
+            Log.d("CBChange", "handleSharedMessageIdsIfNeeded: no forward json, skip")
+            hasHandledSharedMessages = true
+            return
+        }
+
         hasHandledSharedMessages = true
+        Log.d(
+            "CBChange",
+            "handleSharedMessageIdsIfNeeded: process jsonLen=${sharedMessagesJson!!.length}, " +
+                "sequential=$isSequentialMode, commentLen=${forwardComment?.length}"
+        )
 
-        // 保存引用并清空原变量
-        // val messagesToSend = ArrayList(sharedMessageIds!!)
-
-        // messageInputFragment.sendMessage(sharedMessagesJson!!, false)
         if (isSequentialMode) {
             // TODO RAY 顺序发送消息，还需要判断是否{file}
             val multiMessage = sharedMessagesJsonToMultiMessage()
@@ -779,13 +803,15 @@ class ChatActivity :
             }
         }
 
-        if (forwardComment!!.isNotEmpty()) {
+        if (!forwardComment.isNullOrEmpty()) {
+            Log.d("CBChange", "handleSharedMessageIdsIfNeeded: send forwardComment, len=${forwardComment!!.length}")
             sendMessage(forwardComment!!, false)
-            forwardComment = null
         }
+        forwardComment = null
 
         sharedMessageIds = null
         sharedMessagesJson = null
+        Log.d("CBChange", "handleSharedMessageIdsIfNeeded: done, cleared shared data")
     }
 
     /**
@@ -838,6 +864,11 @@ class ChatActivity :
                     currentConversation = conversationModel
                     chatViewModel.updateConversation(conversationModel)
                     logConversationInfos("GetRoomSuccessState")
+
+                    // conversationModel 已就绪（updateConversation 完成），此时消费转发消息才能正确入库。
+                    // 防抖标志保证多次 onEach / onNewIntent 只消费一次。
+                    Log.d("CBChange", "initObservers onEach: conversation ready, call handleSharedMessageIdsIfNeeded")
+                    handleSharedMessageIdsIfNeeded()
 
                     if (adapter == null) {
                         initAdapter()
@@ -5255,18 +5286,24 @@ class ChatActivity :
                 // ID 未找到 — 临时消息→确认消息的 ID 变更场景
                 // 通过 referenceId 在 adapter 中查找临时消息
                 val refId = newMessage.referenceId
-                if (refId != null) {
-                    val tempPos = findAdapterPositionByReferenceId(refId)
-                    if (tempPos >= 0) {
-                        val tempMessage = adapter?.items?.get(tempPos)?.item as ChatMessage
-                        // 保留 adapter 中的视觉状态
-                        newMessage.isGrouped = tempMessage.isGrouped
-                        newMessage.previousMessageId = tempMessage.previousMessageId
-                        // 关键：将临时消息的 jsonMessageId 更新为确认消息的 ID
-                        // 这样 adapter.update() 才能通过新 ID 找到它
-                        tempMessage.jsonMessageId = newMessage.jsonMessageId
-                        adapter?.update(newMessage)
-                    }
+                val tempPos = if (refId != null) findAdapterPositionByReferenceId(refId) else -1
+                if (tempPos >= 0) {
+                    val tempMessage = adapter?.items?.get(tempPos)?.item as ChatMessage
+                    // 保留 adapter 中的视觉状态
+                    newMessage.isGrouped = tempMessage.isGrouped
+                    newMessage.previousMessageId = tempMessage.previousMessageId
+                    // 关键：将临时消息的 jsonMessageId 更新为确认消息的 ID
+                    // 这样 adapter.update() 才能通过新 ID 找到它
+                    tempMessage.jsonMessageId = newMessage.jsonMessageId
+                    adapter?.update(newMessage)
+                } else if (adapter?.getMessagePositionById(newMessage.id)?.let { it >= 0 } != true) {
+                    // 兜底：临时消息已被长轮询 remove（id 与 referenceId 都找不到），
+                    // 此时若不加入确认消息，UI 会丢消息。按 id 去重后 addToStart。
+                    Log.d(
+                        "MESSAGEBUG",
+                        "updateMessageInsideAdapter fallback addToStart: id=${newMessage.id}, ref=$refId"
+                    )
+                    adapter?.addToStart(newMessage, true)
                 }
             }
         }

@@ -165,6 +165,11 @@ class MessageInputViewModel :
     ) {
         val referenceId = SendMessageUtils().generateReferenceId()
         Log.d(TAG, "Random SHA-256 Hash: $referenceId")
+        Log.d(
+            "MESSAGEBUG",
+            "sendChatMessage START: ref=$referenceId, forward=${referenceId.startsWith("forwarded-messages-")}, " +
+                "msg=${message.take(120)}"
+        )
 
         // 合并为单一顺序协程：先插入临时消息，完成后再发送网络请求。
         // 避免原来两个并行 launch 导致 sendChatMessage 在临时消息尚未入库时就去更新状态，
@@ -221,6 +226,9 @@ class MessageInputViewModel :
         val referenceId = "forwarded-messages-${SendMessageUtils().generateReferenceId()}"
         Log.d(TAG, "Random SHA-256 Hash: $referenceId")
 
+        // 合并为单一顺序协程：先插入临时消息，入库完成后再发送网络请求。
+        // 避免两个并行 launch 导致 sendChatMessage 的 CAS 认领在临时消息入库前执行，
+        // claimed=0 跳过发送却对外报 success（合并/转发消息"成功但不发送"根因）。
         viewModelScope.launch {
             chatRepository.addTemporaryMessage(
                 message,
@@ -237,9 +245,7 @@ class MessageInputViewModel :
                     _sendChatMessageViewState.value = SendChatMessageErrorState(message)
                 }
             }
-        }
 
-        viewModelScope.launch {
             chatRepository.sendChatMessage(
                 credentials,
                 url,

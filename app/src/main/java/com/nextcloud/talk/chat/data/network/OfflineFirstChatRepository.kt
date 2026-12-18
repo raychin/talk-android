@@ -393,7 +393,11 @@ class OfflineFirstChatRepository @Inject constructor(
         showUnreadMessagesMarker: Boolean
     ) {
         receivedChatMessages.forEach {
-            Log.d(TAG, "receivedChatMessage: " + it.message)
+            Log.d(
+                "MESSAGEBUG",
+                "receivedChatMessage: msg=${it.message}, ref=${it.referenceId}, id=${it.id}, " +
+                    "actorId=${it.actorId}"
+            )
         }
 
         // remove all temp messages from UI
@@ -401,7 +405,11 @@ class OfflineFirstChatRepository @Inject constructor(
             .first()
             .map(ChatMessageEntity::asModel)
         oldTempMessages.forEach {
-            Log.d(TAG, "oldTempMessage to be removed from UI: " + it.message)
+            Log.d(
+                "MESSAGEBUG",
+                "oldTempMessage to be removed from UI: msg=${it.message}, ref=${it.referenceId}, " +
+                    "sendStatus=${it.sendStatus}"
+            )
             _removeMessageFlow.emit(it)
         }
 
@@ -412,8 +420,17 @@ class OfflineFirstChatRepository @Inject constructor(
         // remove temp messages from DB that are now found in the new messages
         val chatMessagesReferenceIds = receivedChatMessages.mapTo(HashSet(receivedChatMessages.size)) { it.referenceId }
         val tempChatMessagesThatCanBeReplaced = oldTempMessages.filter { it.referenceId in chatMessagesReferenceIds }
+        Log.d(
+            "MESSAGEBUG",
+            "replace match: receivedRefs=${chatMessagesReferenceIds}, " +
+                "tempRefs=${oldTempMessages.map { it.referenceId }}, " +
+                "matchedCount=${tempChatMessagesThatCanBeReplaced.size}"
+        )
         tempChatMessagesThatCanBeReplaced.forEach {
-            Log.d(TAG, "oldTempMessage that was identified in newMessages: " + it.message)
+            Log.d(
+                "MESSAGEBUG",
+                "oldTempMessage identified/replaced: msg=${it.message}, ref=${it.referenceId}"
+            )
         }
         chatDao.deleteTempChatMessages(
             internalConversationId,
@@ -421,13 +438,24 @@ class OfflineFirstChatRepository @Inject constructor(
         )
 
         // add the remaining temp messages to UI again
+        // 排除 SENDING：该状态的消息正在发送，会由 sendChatMessage 回包的
+        // "删临时+补位确认消息"负责显示。若把它当剩余临时消息重新 addToStart，
+        // 其本地 id（约1100万）与补位确认消息的服务端 id（约70万）不在同一数值域，
+        // processMessagesFromTheFuture 按 id 去重挡不住，断网恢复重发时就会与确认消息
+        // 并存 → 本机显示两条重复消息。
+        // 注意：SENT_PENDING_ACK 需保留 —— 它是回包补位失败时的兜底占位，仍需等长轮询替换。
         val remainingTempMessages = chatDao.getTempMessagesForConversation(internalConversationId)
             .first()
+            .filter { it.sendStatus != SendStatus.SENDING }
             .sortedBy { it.internalId }
             .map(ChatMessageEntity::asModel)
 
         remainingTempMessages.forEach {
-            Log.d(TAG, "remainingTempMessage: " + it.message)
+            Log.d(
+                "MESSAGEBUG",
+                "remainingTempMessage (re-added to UI): msg=${it.message}, ref=${it.referenceId}, " +
+                    "sendStatus=${it.sendStatus}"
+            )
         }
 
         val triple = Triple(true, false, remainingTempMessages)
@@ -907,8 +935,12 @@ class OfflineFirstChatRepository @Inject constructor(
             // SQLite 单条 UPDATE 是原子的，可彻底防止断网重连多个触发源重复发送同一消息。
             if (this@OfflineFirstChatRepository::internalConversationId.isInitialized) {
                 val claimed = chatDao.claimMessageForSending(internalConversationId, referenceId)
+                Log.d(
+                    "MESSAGEBUG",
+                    "sendChatMessage CAS: ref=$referenceId, claimed=$claimed, msg=${message.take(120)}"
+                )
                 if (claimed == 0) {
-                    Log.d(TAG, "Message $referenceId already claimed/sent by another flow, skipping")
+                    Log.d("MESSAGEBUG", "sendChatMessage SKIPPED (claimed=0): ref=$referenceId")
                     emit(Result.success(null))
                     return@flow
                 }
@@ -941,9 +973,62 @@ class OfflineFirstChatRepository @Inject constructor(
                         null
                     }
 
-                    sentMessage?.let {
-                        it.sendStatus = SendStatus.SENT_PENDING_ACK
-                        chatDao.updateChatMessage(it)
+                    Log.d(
+                        "MESSAGEBUG",
+                        "sendChatMessage RESPONSE: ref=$referenceId, sentMessageFound=${sentMessage != null}, " +
+                            "serverRef=${chatMessageModel?.referenceId}, serverId=${chatMessageModel?.id}"
+                    )
+
+                    // 方案A：发送回包成功后即时完成"临时消息 → 服务端确认消息"替换，
+                    // 不再依赖长轮询按 referenceId 替换。
+                    // 原因：长轮询会把一批历史消息当作新消息触发 handleNewAndTempMessages，
+                    // 无条件 remove + re-add 所有临时消息；若此时消息正处于 PENDING→SENDING 跃迁，
+                    // UI 占位被抽走又加回，而状态更新只改 DB 不刷 UI，
+                    // 形成不一致窗口（表现为"退出重进才正常显示"）。
+                    // 合并转发与普通消息统一走此分支。
+                    val confirmJson = response.ocs?.data
+                    val isForwarded = referenceId.startsWith("forwarded-messages-")
+
+                    if (confirmJson != null && sentMessage != null) {
+                        Log.d(
+                            "MESSAGEBUG",
+                            "instant replace: ref=$referenceId, serverMessageId=${confirmJson.id}, " +
+                                "serverRef=${confirmJson.referenceId}, forwarded=$isForwarded"
+                        )
+
+                        // DB：按客户端原始 referenceId 删除临时消息，确认消息入库。
+                        //     确认消息 isTemporary=0 不进重发池；id 为服务端 id，
+                        //     后续长轮询推送同一条会被 processMessagesFromTheFuture 按 id 去重。
+                        chatDao.deleteTempChatMessages(internalConversationId, listOf(referenceId))
+                        val confirmedEntity = confirmJson.asEntity(currentUser.id!!)
+                        chatDao.upsertChatMessage(confirmedEntity)
+
+                        // UI：原地替换临时消息，而非 remove + addToStart。
+                        //     用 updateMessageFlow 让 ChatActivity.updateMessageInsideAdapter
+                        //     按 referenceId 找到临时消息位置原地 update：
+                        //       - 顺序不变（BUG1：addToStart 会按回包完成顺序把消息移到顶部，导致乱序）
+                        //       - 无孤儿临时消息（BUG2：remove/re-add 跨协程交错会残留临时消息）
+                        //     注意：合并转发的服务端 referenceId 会被截断，这里用客户端原始
+                        //     referenceId 覆盖，确保按 referenceId 能匹配到临时消息。
+                        val confirmedModel = confirmedEntity.asModel()
+                        confirmedModel.readStatus = ReadStatus.SENT
+                        confirmedModel.referenceId = referenceId
+                        _updateMessageFlow.emit(confirmedModel)
+                        Log.d(
+                            "MESSAGEBUG",
+                            "instant replace done: id=${confirmedEntity.id}, ref=${confirmedModel.referenceId}"
+                        )
+                    } else {
+                        // 兜底：回包数据或临时消息缺失时，保留原占位逻辑等待长轮询替换
+                        sentMessage?.let {
+                            val oldStatus = it.sendStatus
+                            it.sendStatus = SendStatus.SENT_PENDING_ACK
+                            chatDao.updateChatMessage(it)
+                            Log.d(
+                                "MESSAGEBUG",
+                                "fallback SENT_PENDING_ACK: ref=$referenceId, oldStatus=$oldStatus"
+                            )
+                        }
                     }
 
                     Log.d(TAG, "sending chat message origin succeeded: " + message)
