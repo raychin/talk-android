@@ -8,11 +8,9 @@
 
 package com.nextcloud.talk.contacts
 
-import android.annotation.SuppressLint
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.remember
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import autodagger.AutoInjector
@@ -32,35 +30,38 @@ class ContactsActivity : BaseActivity() {
     lateinit var viewModelFactory: ViewModelProvider.Factory
     private lateinit var contactsViewModel: ContactsViewModel
 
-    @SuppressLint("UnrememberedMutableState")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NextcloudTalkApplication.sharedApplication!!.componentApplication.inject(this)
         contactsViewModel = ViewModelProvider(this, viewModelFactory)[ContactsViewModel::class.java]
-        setContent {
-            val isAddParticipants = intent.getBooleanExtra(BundleKeys.KEY_ADD_PARTICIPANTS, false)
-            val hideAlreadyAddedParticipants = intent.getBooleanExtra(KEY_HIDE_ALREADY_EXISTING_PARTICIPANTS, false)
-            contactsViewModel.getContactsFromSearchParams()
-            contactsViewModel.updateIsAddParticipants(isAddParticipants)
-            contactsViewModel.hideAlreadyAddedParticipants(hideAlreadyAddedParticipants)
-            if (isAddParticipants) {
-                contactsViewModel.updateShareTypes(
-                    listOf(
-                        ShareType.Group.shareType,
-                        ShareType.Email.shareType,
-                        ShareType.Circle.shareType
-                    )
+
+        // 状态配置与数据加载全部移出组合作用域，避免重组重复触发请求 add by ray
+        val isAddParticipants = intent.getBooleanExtra(BundleKeys.KEY_ADD_PARTICIPANTS, false)
+        val hideAlreadyAddedParticipants = intent.getBooleanExtra(KEY_HIDE_ALREADY_EXISTING_PARTICIPANTS, false)
+        contactsViewModel.updateIsAddParticipants(isAddParticipants)
+        contactsViewModel.hideAlreadyAddedParticipants(hideAlreadyAddedParticipants)
+        if (isAddParticipants) {
+            contactsViewModel.updateShareTypes(
+                listOf(
+                    ShareType.Group.shareType,
+                    ShareType.Email.shareType,
+                    ShareType.Circle.shareType
                 )
-                contactsViewModel.getContactsFromSearchParams()
-            }
+            )
+        }
+        val selectedParticipants = intent
+            ?.getParcelableArrayListExtraProvider<AutocompleteUser>("selectedParticipants")
+            .orEmpty()
+            .toSet()
+            .toMutableList()
+        contactsViewModel.updateSelectedParticipants(selectedParticipants)
+
+        // 仅在创建时加载一次
+        contactsViewModel.getContactsFromSearchParams()
+
+        setContent {
             val colorScheme = viewThemeUtils.getColorScheme(this)
             val uiState = contactsViewModel.contactsViewState.collectAsStateWithLifecycle()
-
-            val selectedParticipants = remember {
-                intent?.getParcelableArrayListExtraProvider<AutocompleteUser>("selectedParticipants")
-                    ?: emptyList()
-            }.toSet().toMutableList()
-            contactsViewModel.updateSelectedParticipants(selectedParticipants)
 
             MaterialTheme(
                 colorScheme = colorScheme

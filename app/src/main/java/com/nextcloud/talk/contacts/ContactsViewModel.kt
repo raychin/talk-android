@@ -20,7 +20,7 @@ import com.nextcloud.talk.utils.database.user.CurrentUserProviderOld
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import com.nextcloud.talk.utils.DeviceUtils
-import kotlinx.coroutines.async
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -100,7 +100,12 @@ class ContactsViewModel @Inject constructor(
     }
 
     fun updateShareTypes(value: List<String>) {
-        shareTypes.addAll(value)
+        // 幂等：重复调用不再累积重复项 add by ray
+        value.forEach { type ->
+            if (!shareTypes.contains(type)) {
+                shareTypes.add(type)
+            }
+        }
     }
 
     fun updateIsAddParticipants(value: Boolean) {
@@ -111,10 +116,14 @@ class ContactsViewModel @Inject constructor(
         hideAlreadyAddedParticipants = value
     }
 
+    private var contactsJob: Job? = null
+
     @Suppress("Detekt.TooGenericExceptionCaught")
     fun getContactsFromSearchParams(query: String = "") {
         _contactsViewState.value = ContactsUiState.Loading
-        viewModelScope.launch {
+        // 取消上一个未完成的请求，避免重复触发/搜索连击产生并发请求 add by ray
+        contactsJob?.cancel()
+        contactsJob = viewModelScope.launch {
             try {
                 val contacts = repository.getContacts(
                     currentUser,
@@ -131,13 +140,14 @@ class ContactsViewModel @Inject constructor(
                     contactsList?.addAll(_selectedContacts.value)
                 }
 
-                if (_portals.value == null) {
+                // 新增参与者模式：不调用门户接口、不注入门户项 add by ray
+                if (!_isAddParticipantsView.value && _portals.value == null) {
                     val lang = DeviceUtils.getDeviceLanguage()
                     Log.e("Ray", lang)
                     // fix: portal 获取失败，不影响使用 by ray on 2026/03/24
                     try {
                         _portals.value = repository.getPortals(currentUser, lang)
-                        
+
                         portals = _portals
                         portals.value?.ocs?.data?.forEach { it ->
                             run {
@@ -156,11 +166,11 @@ class ContactsViewModel @Inject constructor(
                 }
 
                 _contactsViewState.value = ContactsUiState.Success(contactsList)
+            } catch (exception: CancellationException) {
+                // 被新请求取消时直接退出，不污染状态 add by ray
+                throw exception
             } catch (exception: Exception) {
                 _contactsViewState.value = ContactsUiState.Error(exception.message ?: "")
-                if (exception is CancellationException) {
-                    throw exception
-                }
             }
         }
     }

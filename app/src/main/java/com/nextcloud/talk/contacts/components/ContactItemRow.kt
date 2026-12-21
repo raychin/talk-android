@@ -14,7 +14,6 @@ import android.os.Bundle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -131,15 +130,23 @@ fun ContactItemRow(contact: AutocompleteUser, contactsViewModel: ContactsViewMod
             // 加载失败占位图
             failure = placeholder(errorPlaceholderImage)
         )
-        Text(modifier = Modifier.padding(16.dp), text = contact.label!!)
+        // weight(1f) 限制文本占满剩余空间；名称换行完整显示，不省略 add by ray
+        Text(
+            modifier = Modifier
+                .weight(1f)
+                .padding(16.dp),
+            text = contact.label!!
+        )
         if (isAddParticipants.value) {
             if (isSelected) {
-                Spacer(modifier = Modifier.weight(1f))
                 Icon(
                     imageVector = ImageVector.vectorResource(id = R.drawable.ic_check_circle),
                     contentDescription = "Selected",
                     tint = Color.Blue,
-                    modifier = Modifier.padding(end = 8.dp)
+                    // 多行文本下选中按钮相对整行垂直居中 add by ray
+                    modifier = Modifier
+                        .align(Alignment.CenterVertically)
+                        .padding(end = 8.dp)
                 )
             }
         }

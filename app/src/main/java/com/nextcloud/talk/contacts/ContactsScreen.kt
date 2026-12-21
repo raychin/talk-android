@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.colorResource
@@ -25,6 +26,7 @@ import com.nextcloud.talk.contacts.components.ContactsAppBar
 import com.nextcloud.talk.contacts.components.ContactsList
 import com.nextcloud.talk.contacts.components.ContactsSearchAppBar
 import com.nextcloud.talk.contacts.components.ConversationCreationOptions
+import kotlinx.coroutines.delay
 
 @Composable
 fun ContactsScreen(contactsViewModel: ContactsViewModel, uiState: ContactsViewModel.ContactsUiState) {
@@ -33,6 +35,14 @@ fun ContactsScreen(contactsViewModel: ContactsViewModel, uiState: ContactsViewMo
     val isAddParticipants by contactsViewModel.isAddParticipantsView.collectAsStateWithLifecycle()
     val autocompleteUsers by contactsViewModel.selectedParticipantsList.collectAsStateWithLifecycle()
     val enableAddButton by contactsViewModel.enableAddButton.collectAsStateWithLifecycle()
+
+    // 搜索防抖：停止输入 300ms 后才发起请求，避免逐字符触发全量请求 add by ray
+    LaunchedEffect(searchQuery) {
+        if (isSearchActive) {
+            delay(300)
+            contactsViewModel.getContactsFromSearchParams()
+        }
+    }
 
     Scaffold(
         modifier = Modifier
@@ -44,7 +54,6 @@ fun ContactsScreen(contactsViewModel: ContactsViewModel, uiState: ContactsViewMo
                     searchQuery = searchQuery,
                     onTextChange = {
                         contactsViewModel.updateSearchQuery(it)
-                        contactsViewModel.getContactsFromSearchParams()
                     },
                     onCloseSearch = {
                         contactsViewModel.updateSearchQuery("")
