@@ -162,6 +162,31 @@ fun ChatMessage.multiMessage(): MultiMessage {
 }
 
 private const val MAX_MULTI_MESSAGE = 2
+
+/**
+ * 对齐 Web/iOS：合并转发快照中的 file.path 以转发者视角保存，
+ * 打开附件时应与转发者的 id 拼 DAV URL；转发者缺失或非 user 类型时回退内层消息的原发送者。
+ *
+ * @param messages 合并转发解析出的内层消息列表
+ * @param forwardedById 外层合并消息的 actorId（即转发者）
+ * @param forwardedByType 外层合并消息的 actorType
+ */
+fun applyMergedForwardDownloadUser(
+    messages: List<ChatMessage>?,
+    forwardedById: String?,
+    forwardedByType: String?
+) {
+    if (messages.isNullOrEmpty()) {
+        return
+    }
+    // Match Web/iOS: 路径快照属于合并记录的发起者（转发者），
+    // 而不一定属于每条原始消息的作者；嵌套记录在打开时使用其自身的外层作者。
+    val isUserForwarder = forwardedByType.isNullOrBlank() || forwardedByType == "users"
+    val forwarder = if (isUserForwarder) forwardedById?.takeIf { it.isNotBlank() } else null
+    messages.forEach { msg ->
+        msg.downloadUserId = forwarder ?: msg.actorId
+    }
+}
 /**
  * 解析并显示 MultiMessage 消息
  * @return 处理后的消息文本

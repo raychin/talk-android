@@ -103,6 +103,8 @@ import com.nextcloud.talk.adapters.messages.PreviewMessageViewHolder.Companion.K
 import com.nextcloud.talk.application.NextcloudTalkApplication
 import com.nextcloud.talk.application.NextcloudTalkApplication.Companion.sharedApplication
 import com.nextcloud.talk.chat.clps.MultiMessageDetailActivity
+import com.nextcloud.talk.chat.clps.MultiMessageDetailActivity.Companion.KEY_FORWARDED_BY_ID
+import com.nextcloud.talk.chat.clps.MultiMessageDetailActivity.Companion.KEY_FORWARDED_BY_TYPE
 import com.nextcloud.talk.chat.clps.MultiMessageDetailActivity.Companion.KEY_MESSAGE_COUNT
 import com.nextcloud.talk.chat.clps.MultiMessageDetailActivity.Companion.KEY_MESSAGE_ID
 import com.nextcloud.talk.chat.clps.MultiMessageDetailActivity.Companion.KEY_MULTI_MESSAGE_JSON
@@ -953,6 +955,9 @@ class ComposeChatAdapter(
             putExtra(KEY_MULTI_MESSAGE_JSON, chatMessage.message)
             putExtra(KEY_TITLE, multiMessage.title ?: "")
             putExtra(KEY_MESSAGE_COUNT, multiMessage.message?.size ?: 0)
+            // 转发者信息，用于附件 DAV URL 拼接
+            putExtra(KEY_FORWARDED_BY_ID, chatMessage.actorId)
+            putExtra(KEY_FORWARDED_BY_TYPE, chatMessage.actorType)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 

@@ -160,6 +160,11 @@ data class ChatMessage(
 
     var extractedUrlToPreview: String? = null
 
+    // 合并转发快照中的文件路径以转发者视角保存，打开附件时以此 id 拼 DAV URL
+    // （对齐 Web/iOS 的 downloadUserId：转发者 → 回退内层原发送者；普通消息为空，使用当前用户）
+    @JsonIgnore
+    var downloadUserId: String? = null
+
     // 缓存链接预览数据：ViewHolder 复用/重进会话时同步填充，避免“清空→异步请求→回填”导致 item 高度跳变闪烁
     @JsonIgnore
     var cachedLinkPreviewReference: com.nextcloud.talk.models.json.opengraph.Reference? = null
@@ -272,7 +277,7 @@ data class ChatMessage(
                             ) {
                                 val originalUrl = ApiUtils.getUrlForFileDownload(
                                     activeUser!!.baseUrl!!,
-                                    activeUser!!.userId!!,
+                                    downloadUserId ?: activeUser!!.userId!!,
                                     individualHashMap["path"]!!.trimStart('/')
                                 )
                                 return "$originalUrl#$GIF_URL_MARKER"

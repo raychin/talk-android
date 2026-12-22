@@ -27,6 +27,8 @@ import com.nextcloud.talk.adapters.items.GenericTextHeaderItem
 import com.nextcloud.talk.adapters.messages.LinkPreview
 import com.nextcloud.talk.api.NcApi
 import com.nextcloud.talk.chat.clps.MultiMessageDetailActivity
+import com.nextcloud.talk.chat.clps.MultiMessageDetailActivity.Companion.KEY_FORWARDED_BY_ID
+import com.nextcloud.talk.chat.clps.MultiMessageDetailActivity.Companion.KEY_FORWARDED_BY_TYPE
 import com.nextcloud.talk.chat.clps.MultiMessageDetailActivity.Companion.KEY_MESSAGE_COUNT
 import com.nextcloud.talk.chat.clps.MultiMessageDetailActivity.Companion.KEY_MESSAGE_ID
 import com.nextcloud.talk.chat.clps.MultiMessageDetailActivity.Companion.KEY_MULTI_MESSAGE_JSON
@@ -340,6 +342,9 @@ data class MessageMultiItem(
                 putExtra(KEY_MULTI_MESSAGE_JSON, chatMessage.message)
                 putExtra(KEY_TITLE, multiMessage.title ?: "")
                 putExtra(KEY_MESSAGE_COUNT, multiMessage.message?.size ?: 0)
+                // 嵌套合并转发：以该条消息自身的作者作为新的转发者（对齐 Web/iOS）
+                putExtra(KEY_FORWARDED_BY_ID, chatMessage.actorId)
+                putExtra(KEY_FORWARDED_BY_TYPE, chatMessage.actorType)
             }
 
             context.startActivity(intent)

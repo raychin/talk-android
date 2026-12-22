@@ -23,6 +23,7 @@ import com.nextcloud.talk.api.NcApi
 import com.nextcloud.talk.application.NextcloudTalkApplication
 import com.nextcloud.talk.application.NextcloudTalkApplication.Companion.sharedApplication
 import com.nextcloud.talk.chat.data.model.clps.MultiMessage
+import com.nextcloud.talk.chat.data.model.clps.applyMergedForwardDownloadUser
 import com.nextcloud.talk.data.user.model.User
 import com.nextcloud.talk.databinding.ActivityMessageMultiBinding
 import eu.davidea.flexibleadapter.FlexibleAdapter
@@ -46,6 +47,10 @@ class MultiMessageDetailActivity : BaseActivity() {
     private var multiMessageJson: String? = null
     private var title: String? = null
     private var messageCount: Int = 0
+
+    // 外层合并消息的发送者（即转发者），用于附件 DAV URL 拼接
+    private var forwardedById: String? = null
+    private var forwardedByType: String? = null
 
     lateinit var user: User
     var rootView: View? = null
@@ -79,6 +84,8 @@ class MultiMessageDetailActivity : BaseActivity() {
         multiMessageJson = intent.getStringExtra(KEY_MULTI_MESSAGE_JSON)
         title = intent.getStringExtra(KEY_TITLE)
         messageCount = intent.getIntExtra(KEY_MESSAGE_COUNT, 0)
+        forwardedById = intent.getStringExtra(KEY_FORWARDED_BY_ID)
+        forwardedByType = intent.getStringExtra(KEY_FORWARDED_BY_TYPE)
     }
 
     private fun setupToolbar() {
@@ -117,13 +124,8 @@ class MultiMessageDetailActivity : BaseActivity() {
                 return
             }
 
-
-            // binding.genericComposeView.apply {
-            //     setContent {
-            //         MultiChatView(context, multiMessage.message!!)
-            //     }
-            // }
-
+            // 对齐 Web/iOS：内层附件的 DAV URL 使用转发者（回退原发送者）的 id 拼接
+            applyMergedForwardDownloadUser(multiMessage.message, forwardedById, forwardedByType)
 
             // 添加消息列表项
             multiMessage.message?.forEach { chatMessage ->
@@ -163,6 +165,8 @@ class MultiMessageDetailActivity : BaseActivity() {
         const val KEY_MULTI_MESSAGE_JSON = "multi_message_json"
         const val KEY_TITLE = "title"
         const val KEY_MESSAGE_COUNT = "message_count"
+        const val KEY_FORWARDED_BY_ID = "forwarded_by_id"
+        const val KEY_FORWARDED_BY_TYPE = "forwarded_by_type"
 
         fun newIntent(
             context: Context,

@@ -60,6 +60,7 @@ import retrofit2.http.FormUrlEncoded;
 import retrofit2.http.GET;
 import retrofit2.http.HEAD;
 import retrofit2.http.Header;
+import retrofit2.http.HTTP;
 import retrofit2.http.Multipart;
 import retrofit2.http.POST;
 import retrofit2.http.PUT;
@@ -425,6 +426,26 @@ public interface NcApi {
     @GET
     Call<ResponseBody> downloadFile(@Header("Authorization") String authorization,
                                     @Url String url);
+
+    /**
+     * WebDAV SEARCH：在指定用户的命名空间内按 fileId 查找文件（对齐 iOS getFileById）。
+     * body 为 DAV basicsearch XML，scope 指向 /files/<当前用户>。
+     * 返回 207 Multi-Status XML，从 <d:href> 中取接收者命名空间内的真实路径。
+     */
+    @HTTP(method = "SEARCH", hasBody = true)
+    Call<ResponseBody> searchFileById(@Header("Authorization") String authorization,
+                                      @Url String url,
+                                      @Body RequestBody body);
+
+    /**
+     * WebDAV PROPFIND：列出接收者命名空间内某个目录（Depth 1），
+     * 用于按文件名匹配共享挂载（挂载的 fileId 可能与原始 fileId 不同）。
+     */
+    @HTTP(method = "PROPFIND", hasBody = true)
+    Call<ResponseBody> propfindFolder(@Header("Authorization") String authorization,
+                                      @Url String url,
+                                      @Header("Depth") String depth,
+                                      @Body RequestBody body);
 
     @DELETE
     Observable<ChatOverallSingleMessage> deleteChatMessage(@Header("Authorization") String authorization,

@@ -64,10 +64,11 @@ class FileViewerUtils(private val context: Context, private val user: User) {
     fun openFile(message: ChatMessage, progressUi: ProgressUi) {
         val fileName = message.selectedIndividualHashMap!![PreviewMessageViewHolder.KEY_NAME]!!
         val mimetype = message.selectedIndividualHashMap!![PreviewMessageViewHolder.KEY_MIMETYPE]!!
-        val link = message.selectedIndividualHashMap!!["link"]!!
+        val link = message.selectedIndividualHashMap!!["link"]
 
         val fileId = message.selectedIndividualHashMap!![PreviewMessageViewHolder.KEY_ID]!!
-        val path = message.selectedIndividualHashMap!![PreviewMessageViewHolder.KEY_PATH]!!
+        // 合并转发快照可能带前导 '/'，统一去掉避免拼出双斜杠
+        val path = message.selectedIndividualHashMap!![PreviewMessageViewHolder.KEY_PATH]?.trimStart('/')
 
         var size = message.selectedIndividualHashMap!!["size"]
         if (size == null) {
@@ -75,21 +76,34 @@ class FileViewerUtils(private val context: Context, private val user: User) {
         }
         val fileSize = size.toLong()
 
+        // 无 path 快照时回退原始链接（对齐 Web 的 _getDownloadUrl 回退链）
+        if (path.isNullOrEmpty() && !link.isNullOrEmpty()) {
+            openFileInFilesApp(link, fileId)
+            return
+        }
+
         openFile(
-            FileInfo(fileId, fileName, fileSize, path, link, mimetype),
+            FileInfo(fileId, fileName, fileSize, path ?: "", link, mimetype),
             progressUi,
-            message.openWhenDownloaded
+            message.openWhenDownloaded,
+            message.downloadUserId
         )
     }
 
-    fun openFile(fileInfo: FileInfo, progressUi: ProgressUi, openWhenDownloaded: Boolean) {
+    fun openFile(
+        fileInfo: FileInfo,
+        progressUi: ProgressUi,
+        openWhenDownloaded: Boolean,
+        downloadUserId: String? = null
+    ) {
         if (isSupportedForInternalViewer(fileInfo.mimetype) ||
             canBeHandledByExternalApp(fileInfo.mimetype, fileInfo.fileName)
         ) {
             openOrDownloadFile(
                 fileInfo,
                 progressUi,
-                openWhenDownloaded
+                openWhenDownloaded,
+                downloadUserId
             )
         } else if (!fileInfo.link.isNullOrEmpty()) {
             openFileInFilesApp(fileInfo.link, fileInfo.fileId)
@@ -112,7 +126,12 @@ class FileViewerUtils(private val context: Context, private val user: User) {
         return intent.resolveActivity(context.packageManager) != null
     }
 
-    private fun openOrDownloadFile(fileInfo: FileInfo, progressUi: ProgressUi, openWhenDownloaded: Boolean) {
+    private fun openOrDownloadFile(
+        fileInfo: FileInfo,
+        progressUi: ProgressUi,
+        openWhenDownloaded: Boolean,
+        downloadUserId: String? = null
+    ) {
         val file = File(context.cacheDir, fileInfo.fileName)
         if (file.exists()) {
             openFileByMimetype(fileInfo.fileName, fileInfo.mimetype, fileInfo.link, fileInfo.fileId)
@@ -120,7 +139,8 @@ class FileViewerUtils(private val context: Context, private val user: User) {
             downloadFileToCache(
                 fileInfo,
                 progressUi,
-                openWhenDownloaded
+                openWhenDownloaded,
+                downloadUserId
             )
         }
     }
@@ -248,7 +268,12 @@ class FileViewerUtils(private val context: Context, private val user: User) {
         }
 
     @SuppressLint("LongLogTag")
-    private fun downloadFileToCache(fileInfo: FileInfo, progressUi: ProgressUi, openWhenDownloaded: Boolean) {
+    private fun downloadFileToCache(
+        fileInfo: FileInfo,
+        progressUi: ProgressUi,
+        openWhenDownloaded: Boolean,
+        downloadUserId: String? = null
+    ) {
         // check if download worker is already running
         val workers = WorkManager.getInstance(context).getWorkInfosByTag(fileInfo.fileId)
         try {
@@ -281,6 +306,10 @@ class FileViewerUtils(private val context: Context, private val user: User) {
             .putString(DownloadFileToCacheWorker.KEY_FILE_NAME, fileInfo.fileName)
             .putString(DownloadFileToCacheWorker.KEY_FILE_PATH, fileInfo.path)
             .putLong(DownloadFileToCacheWorker.KEY_FILE_SIZE, size)
+            // 合并转发快照的路径归属者；为空时 Worker 回退当前用户
+            .putString(DownloadFileToCacheWorker.KEY_DOWNLOAD_USER_ID, downloadUserId)
+            // fileId 用于在接收者命名空间中做 DAV SEARCH 解析（优先于快照路径）
+            .putString(DownloadFileToCacheWorker.KEY_FILE_ID, fileInfo.fileId)
             .build()
 
         downloadWorker = OneTimeWorkRequest.Builder(DownloadFileToCacheWorker::class.java)
