@@ -20,6 +20,8 @@ public class ApplicationWideCurrentRoomHolder {
     private boolean inCall = false;
     private boolean isDialing = false;
     private String session = "";
+    // 本机已点击接听某房间来电的标记，用于阻止响铃状态机在对方随后挂断时误弹“未接来电”
+    private String answeredLocallyRoomToken = "";
 
     private Long callStartTime = null;
 
@@ -35,6 +37,7 @@ public class ApplicationWideCurrentRoomHolder {
         isDialing = false;
         currentRoomToken = "";
         session = "";
+        answeredLocallyRoomToken = "";
     }
 
     public String getCurrentRoomToken() {
@@ -91,5 +94,13 @@ public class ApplicationWideCurrentRoomHolder {
 
     public void setCallStartTime(Long callStartTime) {
         this.callStartTime = callStartTime;
+    }
+
+    public String getAnsweredLocallyRoomToken() {
+        return answeredLocallyRoomToken;
+    }
+
+    public void setAnsweredLocallyRoomToken(String answeredLocallyRoomToken) {
+        this.answeredLocallyRoomToken = answeredLocallyRoomToken;
     }
 }

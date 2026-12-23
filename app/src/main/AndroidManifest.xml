@@ -242,7 +242,8 @@
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
             android:excludeFromRecents="true"
             android:launchMode="singleTask"
-            android:showOnLockScreen="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
             android:supportsPictureInPicture="true"
             android:taskAffinity=".call"
             android:theme="@style/AppTheme.CallLauncher" />
@@ -252,7 +253,8 @@
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
             android:excludeFromRecents="true"
             android:launchMode="singleTask"
-            android:showOnLockScreen="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
             android:supportsPictureInPicture="true"
             android:taskAffinity=".call"
             android:theme="@style/AppTheme.CallLauncher" />
@@ -390,6 +392,13 @@
             android:name=".services.CallForegroundService"
             android:exported="false"
             android:foregroundServiceType="microphone|camera" />
+
+        <!-- WorkManager 前台服务承载来电响铃轮询：必须与 ForegroundInfo 的 dataSync 类型一致，
+             否则 Android 12+ startForeground 会抛 "not a subset of foregroundServiceType attribute" -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
 
         <service
             android:name=".services.KeepAliveJobService"

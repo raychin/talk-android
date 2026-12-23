@@ -150,6 +150,14 @@ object NotificationUtils {
         createUploadsNotificationChannel(context)
     }
 
+    /**
+     * 幂等确保通知渠道已创建，供推送冷启动路径调用。
+     * createNotificationChannel 内部对已存在渠道判空，因此重复调用安全。
+     */
+    fun ensureNotificationChannels(context: Context, appPreferences: AppPreferences) {
+        registerNotificationChannels(context, appPreferences)
+    }
+
     fun removeOldNotificationChannels(context: Context) {
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -235,6 +243,37 @@ object NotificationUtils {
             if (roomTokenOrId == notification.extras.getString(BundleKeys.KEY_ROOM_TOKEN) &&
                 !notification.extras.getBoolean(BundleKeys.KEY_NOTIFICATION_RESTRICT_DELETION)
             ) {
+                notificationManager.cancel(statusBarNotification.id)
+            }
+        }
+    }
+
+    /**
+     * 房间级取消来电响铃通知（聊天系统消息联动）。
+     * 来电通知补齐 KEY_ROOM_TOKEN / KEY_INTERNAL_USER_ID extras 后可被 scanNotifications 命中。
+     */
+    fun cancelCallNotificationForRoom(context: Context?, conversationUser: User, roomToken: String) {
+        cancelExistingNotificationsForRoom(context, conversationUser, roomToken)
+    }
+
+    /**
+     * 跨账户清理所有残留的来电响铃通知。
+     * 来电通知归属 CALLS_V4 渠道并带 KEY_ROOM_TOKEN；此处不按 KEY_INTERNAL_USER_ID 过滤，
+     * 避免上一次其他账户的来电横幅残留。新来电横幅在本方法之后发布，不会被误清。
+     */
+    fun cancelAllIncomingCallNotifications(context: Context?) {
+        if (context == null) {
+            return
+        }
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        for (statusBarNotification in notificationManager.activeNotifications) {
+            val notification = statusBarNotification.notification
+            if (
+                notification != null &&
+                NotificationChannels.NOTIFICATION_CHANNEL_CALLS_V4.name == notification.channelId &&
+                !notification.extras.getString(BundleKeys.KEY_ROOM_TOKEN).isNullOrEmpty()
+            ) {
+                Log.d("RAYCALL", "cancel stale call notification id=${statusBarNotification.id}")
                 notificationManager.cancel(statusBarNotification.id)
             }
         }

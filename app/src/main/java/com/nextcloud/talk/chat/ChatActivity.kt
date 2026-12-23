@@ -1124,27 +1124,45 @@ class ChatActivity :
         chatViewModel.leaveRoomViewState.observe(this) { state ->
             when (state) {
                 is ChatViewModel.LeaveRoomSuccessState -> {
-                    logConversationInfos("leaveRoom#onNext")
+                    val holder = ApplicationWideCurrentRoomHolder.getInstance()
 
-                    checkingLobbyStatus = false
-
-                    if (getRoomInfoTimerHandler != null) {
-                        getRoomInfoTimerHandler?.removeCallbacksAndMessages(null)
-                    }
-
-                    if (webSocketInstance != null && currentConversation != null) {
-                        webSocketInstance?.joinRoomWithRoomTokenAndSession(
-                            "",
-                            sessionIdAfterRoomJoined
+                    // 26/12/23 修复：正常离开时 onPause 已先 clear holder；若 holder 仍保留当前房间的
+                    // session，说明这是回到聊天页时 LiveData 重放的旧结果，不能再发 WS leave，
+                    // 否则会注销后续来电需要复用的 session，服务端随后返回 no_such_room。
+                    if (holder.session.isNotEmpty() && holder.currentRoomToken == roomToken) {
+                        Log.d(
+                            "RAYCALL",
+                            "ignore stale leaveRoom result, keep session for room=$roomToken"
                         )
+                    } else {
+                        logConversationInfos("leaveRoom#onNext")
+
+                        checkingLobbyStatus = false
+
+                        if (getRoomInfoTimerHandler != null) {
+                            getRoomInfoTimerHandler?.removeCallbacksAndMessages(null)
+                        }
+
+                        if (webSocketInstance != null && currentConversation != null) {
+                            webSocketInstance?.joinRoomWithRoomTokenAndSession(
+                                "",
+                                sessionIdAfterRoomJoined
+                            )
+                        }
+
+                        sessionIdAfterRoomJoined = "0"
+
+                        if (state.funToCallWhenLeaveSuccessful != null) {
+                            Log.d(
+                                TAG,
+                                "a callback action was set and is now executed because room was left successfully"
+                            )
+                            state.funToCallWhenLeaveSuccessful.invoke()
+                        }
                     }
 
-                    sessionIdAfterRoomJoined = "0"
-
-                    if (state.funToCallWhenLeaveSuccessful != null) {
-                        Log.d(TAG, "a callback action was set and is now executed because room was left successfully")
-                        state.funToCallWhenLeaveSuccessful.invoke()
-                    }
+                    // 26/12/23 修复：无论本次是否被判定为旧结果，都消费掉，避免后续 onStart 再次投递。
+                    chatViewModel.consumeLeaveRoomResult()
                 }
 
                 else -> {}
@@ -5482,12 +5500,20 @@ class ChatActivity :
                 }
             }
 
+            // 对齐 iOS：不猜测“是否仍有其他参与者”，保持 banner 状态不变；
+            // 最后一人离开时服务端会补发 call_ended/call_missed/call_ended_everyone。
+            ChatMessage.SystemMessageType.CALL_JOINED,
+            ChatMessage.SystemMessageType.CALL_LEFT -> { /* 不改变 banner 状态 */ }
+
             ChatMessage.SystemMessageType.CALL_ENDED,
             ChatMessage.SystemMessageType.CALL_MISSED,
             ChatMessage.SystemMessageType.CALL_TRIED,
             ChatMessage.SystemMessageType.CALL_ENDED_EVERYONE -> {
                 callStarted = false
                 messageInputViewModel.showCallStartedIndicator(recent, false)
+                conversationUser?.let {
+                    NotificationUtils.cancelCallNotificationForRoom(this, it, roomToken)
+                }
             }
 
             else -> {}

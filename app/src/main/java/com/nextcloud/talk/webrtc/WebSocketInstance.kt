@@ -125,7 +125,8 @@ class WebSocketInstance internal constructor(conversationUser: User, connectionU
         webSocket.cancel()
         if (webSocket === internalWebSocket) {
             isConnected = false
-            messagesQueue = ArrayList()
+            // 阶段 B 文件2①：保留待发送队列（尤其 join room 消息），重连收到 hello 后补发，避免重连后丢 join 一直转圈
+            Log.d("RAYCALL", "WS closeWebSocket keep queued=${messagesQueue.size}")
         }
         sleep(ONE_SECOND)
         restartWebSocket()
@@ -280,6 +281,11 @@ class WebSocketInstance internal constructor(conversationUser: User, connectionU
     @Throws(IOException::class)
     private fun processJoinedRoomMessage(text: String) {
         val (_, roomWebSocketMessage) = LoganSquare.parse(text, JoinedRoomOverallWebSocketMessage::class.java)
+        Log.d(
+            "RAYCALL",
+            "WS processJoinedRoomMessage roomId=${roomWebSocketMessage?.roomId} " +
+                "hasProperties=${roomWebSocketMessage?.roomPropertiesWebSocketMessage != null}"
+        )
         if (roomWebSocketMessage != null) {
             currentRoomToken = roomWebSocketMessage.roomId
             if (roomWebSocketMessage.roomPropertiesWebSocketMessage != null && !TextUtils.isEmpty(currentRoomToken)) {
@@ -290,6 +296,7 @@ class WebSocketInstance internal constructor(conversationUser: User, connectionU
 
     @Throws(IOException::class)
     private fun processErrorMessage(webSocket: WebSocket, text: String) {
+        Log.e("RAYCALL", "WS processErrorMessage: $text")
         Log.e(TAG, "Received error: $text")
         val (_, message) = LoganSquare.parse(text, ErrorOverallWebSocketMessage::class.java)
         if (message != null) {
@@ -307,6 +314,7 @@ class WebSocketInstance internal constructor(conversationUser: User, connectionU
 
     @Throws(IOException::class)
     private fun processHelloMessage(webSocket: WebSocket, text: String) {
+        val wasReconnecting = reconnecting
         isConnected = true
         reconnecting = false
         val oldResumeId = resumeId
@@ -333,7 +341,17 @@ class WebSocketInstance internal constructor(conversationUser: User, connectionU
         if (!TextUtils.isEmpty(currentRoomToken)) {
             helloHashMap[Globals.ROOM_TOKEN] = currentRoomToken
         }
+        Log.d(
+            "RAYCALL",
+            "WS hello oldResumeId=${oldResumeId.isNullOrEmpty()} queued=${messagesQueue.size} " +
+                "wasReconnecting=$wasReconnecting sessionId=${sessionId}"
+        )
         eventBus!!.post(WebSocketCommunicationEvent("hello", helloHashMap))
+        // 阶段 B 文件2②③：重连成功后通知上层重新发送当前房间 join（含 no_such_session/hello_expected 触发的重连）
+        if (wasReconnecting) {
+            Log.d("RAYCALL", "WS hello after reconnect -> post helloReconnected")
+            eventBus!!.post(WebSocketCommunicationEvent("helloReconnected", HashMap<String, String>()))
+        }
     }
 
     private fun sendRoomJoinedEvent() {
@@ -371,6 +389,11 @@ class WebSocketInstance internal constructor(conversationUser: User, connectionU
         Log.d(TAG, "joinRoomWithRoomTokenAndSession")
         Log.d(TAG, "   roomToken: $roomToken")
         Log.d(TAG, "   session: $normalBackendSession")
+        Log.d(
+            "RAYCALL",
+            "WS joinRoom roomToken=$roomToken curRoomToken=$currentRoomToken " +
+                "sessionSame=${normalBackendSession == currentNormalBackendSession} isConnected=$isConnected"
+        )
         try {
             val message = LoganSquare.serialize(
                 webSocketConnectionHelper.getAssembledJoinOrLeaveRoomModel(roomToken, normalBackendSession, federation)

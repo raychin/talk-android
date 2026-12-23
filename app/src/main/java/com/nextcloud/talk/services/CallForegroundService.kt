@@ -38,10 +38,16 @@ class CallForegroundService : Service() {
 
         val foregroundServiceType = resolveForegroundServiceType(callExtras)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && foregroundServiceType != FOREGROUND_SERVICE_TYPE_ZERO) {
-            startForeground(NOTIFICATION_ID, notification, foregroundServiceType)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && foregroundServiceType != FOREGROUND_SERVICE_TYPE_ZERO) {
+                startForeground(NOTIFICATION_ID, notification, foregroundServiceType)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (e: Exception) {
+            // 阶段 B 文件4：Android 12+/14+ 前台服务启动受限时降级记录，不崩溃
+            android.util.Log.e("RAYCALL", "CallForegroundService startForeground failed", e)
+            stopSelf()
         }
 
         return START_STICKY

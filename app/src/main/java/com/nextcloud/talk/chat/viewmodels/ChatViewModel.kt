@@ -475,6 +475,14 @@ class ChatViewModel @Inject constructor(
             })
     }
 
+    // 26/12/23 修复：LeaveRoomSuccessState 是一次性通知，处理完必须复位；否则 LiveData 会在下次 onStart
+    // 重新投递旧结果，导致刚结束通话、仍需复用的房间 session 被误 leave。
+    fun consumeLeaveRoomResult() {
+        if (_leaveRoomViewState.value is LeaveRoomSuccessState) {
+            _leaveRoomViewState.value = LeaveRoomStartState
+        }
+    }
+
     fun createRoom(credentials: String, url: String, queryMap: Map<String, String>) {
         chatNetworkDataSource.createRoom(credentials, url, queryMap)
             .subscribeOn(Schedulers.io())

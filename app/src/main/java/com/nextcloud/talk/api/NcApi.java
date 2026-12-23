@@ -190,6 +190,14 @@ public interface NcApi {
                                                     @Url String url,
                                                     @QueryMap Map<String, Boolean> fields);
 
+    /*
+        Server URL is: baseUrl + ocsApiVersion + spreedApiVersion + /call/callToken/notification-state
+        200 = still current, 201 = missed call, 403/404 = not current
+    */
+    @GET
+    Observable<Response<ResponseBody>> getCallNotificationState(@Header("Authorization") String authorization,
+                                                                @Url String url);
+
     @FormUrlEncoded
     @POST
     Observable<RoomOverall> joinRoom(@Nullable @Header("Authorization") String authorization,

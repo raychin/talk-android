@@ -14,12 +14,12 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import android.text.TextUtils
@@ -36,6 +36,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.core.net.toUri
 import androidx.emoji2.text.EmojiCompat
 import androidx.work.Data
+import androidx.work.ForegroundInfo
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import autodagger.AutoInjector
@@ -59,7 +60,6 @@ import com.nextcloud.talk.models.json.chat.ChatUtils.Companion.getParsedMessage
 import com.nextcloud.talk.models.json.conversations.ConversationEnums
 import com.nextcloud.talk.models.json.notifications.NotificationOverall
 import com.nextcloud.talk.models.json.participants.Participant
-import com.nextcloud.talk.models.json.participants.ParticipantsOverall
 import com.nextcloud.talk.models.json.push.DecryptedPushMessage
 import com.nextcloud.talk.models.json.push.NotificationUser
 import com.nextcloud.talk.receivers.DirectReplyReceiver
@@ -68,6 +68,7 @@ import com.nextcloud.talk.receivers.MarkAsReadReceiver
 import com.nextcloud.talk.receivers.ShareRecordingToChatReceiver
 import com.nextcloud.talk.users.UserManager
 import com.nextcloud.talk.utils.ApiUtils
+import com.nextcloud.talk.utils.CapabilitiesUtil
 import com.nextcloud.talk.utils.ConversationUtils
 import com.nextcloud.talk.utils.NotificationUtils
 import com.nextcloud.talk.utils.NotificationUtils.cancelAllNotificationsForAccount
@@ -77,6 +78,8 @@ import com.nextcloud.talk.utils.NotificationUtils.getCallRingtoneUri
 import com.nextcloud.talk.utils.NotificationUtils.loadAvatarSync
 import com.nextcloud.talk.utils.ParticipantPermissions
 import com.nextcloud.talk.utils.PushUtils
+import com.nextcloud.talk.utils.SpreedFeatures
+import com.nextcloud.talk.utils.singletons.ApplicationWideCurrentRoomHolder
 import com.nextcloud.talk.utils.bundle.BundleKeys
 import com.nextcloud.talk.utils.bundle.BundleKeys.KEY_DISMISS_RECORDING_URL
 import com.nextcloud.talk.utils.bundle.BundleKeys.KEY_FROM_NOTIFICATION_START_CALL
@@ -98,9 +101,7 @@ import com.nextcloud.talk.data.source.local.TalkDatabase
 import com.nextcloud.talk.models.json.chat.ChatOverall
 import com.nextcloud.talk.utils.bundle.BundleKeys.KEY_THREAD_ID
 import com.nextcloud.talk.utils.preferences.AppPreferences
-import io.reactivex.Observable
 import io.reactivex.Observer
-import io.reactivex.android.schedulers.AndroidSchedulers
 import io.reactivex.disposables.Disposable
 import io.reactivex.schedulers.Schedulers
 import kotlinx.coroutines.runBlocking
@@ -224,141 +225,318 @@ class NotificationWorker(context: Context, workerParams: WorkerParameters) : Wor
         getNcDataAndShowNotification(mainActivityIntent)
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun handleCallPushMessage() {
-        val userBeingCalled = userManager.getUserWithId(signatureVerification.user!!.id!!).blockingGet()
+        Log.d("RAYCALL", "handleCallPushMessage start")
+        NotificationUtils.ensureNotificationChannels(applicationContext, appPreferences)
+        // 新来电响铃前跨账户清理残留的旧来电横幅，避免上一次其他账户的来电通知混入
+        NotificationUtils.cancelAllIncomingCallNotifications(applicationContext)
+        // 重置上一通来电的“本机已接听”标记（新响铃周期开始）
+        ApplicationWideCurrentRoomHolder.getInstance().answeredLocallyRoomToken = ""
+        val user = signatureVerification.user!!
+        val userBeingCalled = userManager.getUserWithId(user.id!!).blockingGet()
+        val roomToken = pushMessage.id
+        val systemNotificationId = pushMessage.timestamp.toInt()
+        Log.d(
+            "RAYCALL",
+            "roomToken=$roomToken systemNotificationId=$systemNotificationId nid=${pushMessage.notificationId}"
+        )
 
-        fun createBundle(conversation: ConversationModel): Bundle {
-            val bundle = Bundle()
-            bundle.putString(KEY_ROOM_TOKEN, pushMessage.id)
-            bundle.putInt(KEY_NOTIFICATION_TIMESTAMP, pushMessage.timestamp.toInt())
-            bundle.putLong(KEY_INTERNAL_USER_ID, signatureVerification.user!!.id!!)
-            bundle.putBoolean(KEY_FROM_NOTIFICATION_START_CALL, true)
+        // 在 Worker 工作线程同步取房间（带超时）；失败时用 push subject 兜底最小通知
+        val conversation: ConversationModel? = try {
+            if (userBeingCalled != null && roomToken != null) {
+                chatNetworkDataSource?.getRoom(userBeingCalled, roomToken = roomToken)
+                    ?.subscribeOn(Schedulers.io())
+                    ?.timeout(CALL_GET_ROOM_TIMEOUT_SEC, TimeUnit.SECONDS)
+                    ?.blockingFirst()
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            Log.e("RAYCALL", "Failed to get room for call push, fallback to minimal notification", e)
+            null
+        }
 
-            val isOneToOneCall = conversation.type == ConversationEnums.ConversationType.ROOM_TYPE_ONE_TO_ONE_CALL
+        // setUserAsActive 是阻塞 DB 调用，保持在 Worker 工作线程，不切主线程
+        if (userBeingCalled != null) {
+            try {
+                userManager.setUserAsActive(userBeingCalled).blockingGet()
+            } catch (e: Exception) {
+                Log.e("RAYCALL", "Failed to set user as active", e)
+            }
+        }
 
-            bundle.putBoolean(KEY_ROOM_ONE_TO_ONE, isOneToOneCall) // ggf change in Activity? not necessary????
-            bundle.putString(BundleKeys.KEY_CONVERSATION_NAME, conversation.name)
-            bundle.putString(BundleKeys.KEY_CONVERSATION_DISPLAY_NAME, conversation.displayName)
-            bundle.putInt(BundleKeys.KEY_CALL_FLAG, conversation.callFlag)
+        val callNotification = buildIncomingCallNotification(userBeingCalled, conversation, systemNotificationId)
 
-            val participantPermission = ParticipantPermissions(
-                userBeingCalled?.capabilities?.spreedCapability,
-                conversation
-            )
-            bundle.putBoolean(
-                BundleKeys.KEY_PARTICIPANT_PERMISSION_CAN_PUBLISH_AUDIO,
-                participantPermission.canPublishAudio()
-            )
-            bundle.putBoolean(
-                BundleKeys.KEY_PARTICIPANT_PERMISSION_CAN_PUBLISH_VIDEO,
-                participantPermission.canPublishVideo()
-            )
-            bundle.putBoolean(
-                BundleKeys.KEY_IS_MODERATOR,
-                ConversationUtils.isParticipantOwnerOrModerator(conversation)
-            )
+        var wakeLock: PowerManager.WakeLock? = null
+        try {
+            wakeLock = acquireCallWakeLock()
+            // 前台保活通知与来电横幅彻底解耦：使用独立固定 id 的静默通知承载 dataSync FGS，
+            // 避免 WorkManager 前台服务通知与来电横幅共用 id 导致横幅/铃声循环复现。
+            try {
+                val foregroundNotification = buildCallRingingForegroundNotification()
+                val foregroundInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ForegroundInfo(
+                        CALL_RINGING_FOREGROUND_NOTIFICATION_ID,
+                        foregroundNotification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                    )
+                } else {
+                    ForegroundInfo(CALL_RINGING_FOREGROUND_NOTIFICATION_ID, foregroundNotification)
+                }
+                setForegroundAsync(foregroundInfo).get()
+                Log.d("RAYCALL", "setForegroundAsync ok")
+            } catch (e: Exception) {
+                Log.e("RAYCALL", "setForeground for call ringing failed", e)
+            }
+            // 来电横幅单独发布，状态机结束时只移除该 id；前台通知由 Worker 结束时自动移除
+            sendNotification(systemNotificationId, callNotification)
+
+            if (!roomToken.isNullOrEmpty()) {
+                runCallRingingStateMachine(conversation, roomToken, systemNotificationId)
+            }
+        } finally {
+            wakeLock?.let {
+                try {
+                    if (it.isHeld) it.release()
+                } catch (e: Exception) {
+                    Log.e("RAYCALL", "Failed to release call wake lock", e)
+                }
+            }
+            Log.d("RAYCALL", "handleCallPushMessage end")
+        }
+    }
+
+    /**
+     * 仅用于 WorkManager 前台服务保活的静默通知：独立固定 id、低重要性渠道、无铃声、
+     * 无 fullScreenIntent、无 FLAG_INSISTENT，因此不会弹来电横幅或触发响铃循环。
+     */
+    private fun buildCallRingingForegroundNotification(): Notification {
+        return NotificationCompat.Builder(
+            applicationContext,
+            NotificationUtils.NotificationChannels.NOTIFICATION_CHANNEL_UPLOADS.name
+        )
+            .setSmallIcon(R.drawable.ic_call_black_24dp)
+            .setContentTitle(EmojiCompat.get().process(pushMessage.subject))
+            .setContentText(applicationContext.getString(R.string.nc_app_name))
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setSilent(true)
+            .build()
+    }
+
+    private fun createCallBundle(userBeingCalled: User?, conversation: ConversationModel?): Bundle {
+        val bundle = Bundle()
+        bundle.putString(KEY_ROOM_TOKEN, pushMessage.id)
+        bundle.putInt(KEY_NOTIFICATION_TIMESTAMP, pushMessage.timestamp.toInt())
+        bundle.putLong(KEY_INTERNAL_USER_ID, signatureVerification.user!!.id!!)
+        bundle.putBoolean(KEY_FROM_NOTIFICATION_START_CALL, true)
+
+        if (conversation == null) {
+            bundle.putString(BundleKeys.KEY_CONVERSATION_DISPLAY_NAME, pushMessage.subject)
             return bundle
         }
 
-        fun prepareCallNotificationScreen(conversation: ConversationModel) {
-            val fullScreenIntent = Intent(context, CallNotificationActivity::class.java)
-            val bundle = createBundle(conversation)
+        val isOneToOneCall = conversation.type == ConversationEnums.ConversationType.ROOM_TYPE_ONE_TO_ONE_CALL
+        bundle.putBoolean(KEY_ROOM_ONE_TO_ONE, isOneToOneCall)
+        bundle.putString(BundleKeys.KEY_CONVERSATION_NAME, conversation.name)
+        bundle.putString(BundleKeys.KEY_CONVERSATION_DISPLAY_NAME, conversation.displayName)
+        bundle.putInt(BundleKeys.KEY_CALL_FLAG, conversation.callFlag)
 
-            fullScreenIntent.putExtras(bundle)
-            fullScreenIntent.flags = getIntentFlags()
-
-            val requestCode = System.currentTimeMillis().toInt()
-
-            val fullScreenPendingIntent = PendingIntent.getActivity(
-                context,
-                requestCode,
-                fullScreenIntent,
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                } else {
-                    PendingIntent.FLAG_UPDATE_CURRENT
-                }
-            )
-
-            val soundUri = getCallRingtoneUri(applicationContext, appPreferences)
-            val notificationChannelId = NotificationUtils.NotificationChannels.NOTIFICATION_CHANNEL_CALLS_V4.name
-            val uri = signatureVerification.user!!.baseUrl!!.toUri()
-            val baseUrl = uri.host
-
-            val notification =
-                NotificationCompat.Builder(applicationContext, notificationChannelId)
-                    .setPriority(NotificationCompat.PRIORITY_HIGH)
-                    .setCategory(NotificationCompat.CATEGORY_CALL)
-                    .setSmallIcon(R.drawable.ic_call_black_24dp)
-                    .setSubText(baseUrl)
-                    .setShowWhen(true)
-                    .setWhen(pushMessage.timestamp)
-                    .setContentTitle(EmojiCompat.get().process(pushMessage.subject))
-                    // auto cancel is set to false because notification (including sound) should continue while
-                    // CallNotificationActivity is active
-                    .setAutoCancel(false)
-                    .setOngoing(true)
-                    .setContentIntent(fullScreenPendingIntent)
-                    .setFullScreenIntent(fullScreenPendingIntent, true)
-                    .setSound(soundUri)
-                    .build()
-            notification.flags = notification.flags or Notification.FLAG_INSISTENT
-
-            sendNotification(pushMessage.timestamp.toInt(), notification)
-
-            acquireCallWakeLock()
-
-            checkIfCallIsActive(signatureVerification, conversation)
-        }
-
-        chatNetworkDataSource?.getRoom(userBeingCalled, roomToken = pushMessage.id!!)
-            ?.subscribeOn(Schedulers.io())
-            ?.observeOn(AndroidSchedulers.mainThread())
-            ?.subscribe(object : Observer<ConversationModel> {
-                override fun onSubscribe(d: Disposable) {
-                    // unused atm
-                }
-
-                override fun onNext(conversation: ConversationModel) {
-                    if (userManager.setUserAsActive(userBeingCalled!!).blockingGet()) {
-                        prepareCallNotificationScreen(conversation)
-                    }
-                }
-
-                override fun onError(e: Throwable) {
-                    Log.e(TAG, "Failed to get room", e)
-                }
-
-                override fun onComplete() {
-                    // unused atm
-                }
-            })
+        val participantPermission = ParticipantPermissions(
+            userBeingCalled?.capabilities?.spreedCapability,
+            conversation
+        )
+        bundle.putBoolean(
+            BundleKeys.KEY_PARTICIPANT_PERMISSION_CAN_PUBLISH_AUDIO,
+            participantPermission.canPublishAudio()
+        )
+        bundle.putBoolean(
+            BundleKeys.KEY_PARTICIPANT_PERMISSION_CAN_PUBLISH_VIDEO,
+            participantPermission.canPublishVideo()
+        )
+        bundle.putBoolean(
+            BundleKeys.KEY_IS_MODERATOR,
+            ConversationUtils.isParticipantOwnerOrModerator(conversation)
+        )
+        return bundle
     }
 
-    private fun acquireCallWakeLock() {
-        try {
-            val powerManager = applicationContext.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
-            val wakeLock = powerManager.newWakeLock(
-                android.os.PowerManager.FULL_WAKE_LOCK or
-                    android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP or
-                    android.os.PowerManager.ON_AFTER_RELEASE,
-                "nctalk:callnotification"
-            )
-            wakeLock.acquire(120 * 1000L) // 2 minutes timeout
+    private fun buildIncomingCallNotification(
+        userBeingCalled: User?,
+        conversation: ConversationModel?,
+        systemNotificationId: Int
+    ): Notification {
+        val callActivityIntent = Intent(context, CallNotificationActivity::class.java)
+        callActivityIntent.putExtras(createCallBundle(userBeingCalled, conversation))
+        // 从通知栏/前台服务以 Application Context 拉起 singleTask 来电页需 NEW_TASK，否则只把应用带到前台
+        callActivityIntent.flags = getIntentFlags() or Intent.FLAG_ACTIVITY_NEW_TASK
 
-            // 使用 Handler 在主线程调度释放
-            val handler = Handler(Looper.getMainLooper())
-            handler.postDelayed({
-                try {
-                    if (wakeLock.isHeld) {
-                        wakeLock.release()
+        val pendingIntentFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        // 点击横幅与全屏弹出使用各自独立的 PendingIntent，避免部分 ROM 复用同一实例导致点击无响应
+        val contentPendingIntent = PendingIntent.getActivity(
+            context,
+            systemNotificationId,
+            callActivityIntent,
+            pendingIntentFlags
+        )
+        val fullScreenPendingIntent = PendingIntent.getActivity(
+            context,
+            systemNotificationId + 1,
+            callActivityIntent,
+            pendingIntentFlags
+        )
+        Log.d("RAYCALL", "buildIncomingCallNotification id=$systemNotificationId")
+
+        val soundUri = getCallRingtoneUri(applicationContext, appPreferences)
+        val notificationChannelId = NotificationUtils.NotificationChannels.NOTIFICATION_CHANNEL_CALLS_V4.name
+        val baseUrl = signatureVerification.user!!.baseUrl!!.toUri().host
+
+        // 关键：两类 ID 分离——系统通知 id 用 timestamp；extras KEY_NOTIFICATION_ID 用服务端 nid
+        val extras = Bundle().apply {
+            putLong(KEY_INTERNAL_USER_ID, signatureVerification.user!!.id!!)
+            putString(KEY_ROOM_TOKEN, pushMessage.id)
+            putLong(KEY_NOTIFICATION_ID, pushMessage.notificationId ?: -1L)
+        }
+
+        val notification =
+            NotificationCompat.Builder(applicationContext, notificationChannelId)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setSmallIcon(R.drawable.ic_call_black_24dp)
+                .setSubText(baseUrl)
+                .setShowWhen(true)
+                .setWhen(pushMessage.timestamp)
+                .setContentTitle(EmojiCompat.get().process(pushMessage.subject))
+                .setAutoCancel(false)
+                .setOngoing(true)
+                .setContentIntent(contentPendingIntent)
+                .setFullScreenIntent(fullScreenPendingIntent, true)
+                .setSound(soundUri)
+                .setExtras(extras)
+                .build()
+        notification.flags = notification.flags or Notification.FLAG_INSISTENT
+        return notification
+    }
+
+    /**
+     * 来电响铃统一状态机，运行在 Worker 工作线程内（对齐 iOS CallKitManager + CallResiliencePolicy）。
+     * - 5s 间隔、45s 上限；
+     * - 支持 call-notification-state-api 时优先用 /notification-state（200 保持 / 201 未接来电 / 403,404 连续 3 次未接来电）；
+     * - 否则或请求异常退化 getPeersForCall（空 → 未接来电；含自己 → 他端接听，静默移除响铃通知）；
+     * - 不以“通知是否可见”为结束条件，避免 CallNotificationActivity.onStop 取消通知导致误判；
+     * - 结束动作幂等（finished 标志），同一响铃周期只触发一次。
+     */
+    @Suppress("TooGenericExceptionCaught")
+    private fun runCallRingingStateMachine(
+        conversation: ConversationModel?,
+        roomToken: String,
+        systemNotificationId: Int
+    ) {
+        val user = signatureVerification.user!!
+        val apiVersion = ApiUtils.getConversationApiVersion(user, intArrayOf(ApiUtils.API_V4, 1))
+        val callUrl = ApiUtils.getUrlForCall(apiVersion, user.baseUrl, roomToken)
+        val hasStateApi = CapabilitiesUtil.hasSpreedFeatureCapability(
+            user.capabilities?.spreedCapability,
+            SpreedFeatures.CALL_NOTIFICATION_STATE
+        )
+
+        val start = SystemClock.elapsedRealtime()
+        var consecutiveNotFound = 0
+        var finished = false
+
+        fun isAnsweredLocally(): Boolean {
+            val holder = ApplicationWideCurrentRoomHolder.getInstance()
+            return (holder.answeredLocallyRoomToken == roomToken) ||
+                (holder.isInCall && holder.currentRoomToken == roomToken)
+        }
+
+        fun finish(missed: Boolean, answeredElsewhere: Boolean = false) {
+            if (finished) return
+            finished = true
+            // 本机已从横幅接听或正在该房间通话时，绝不弹“错过了通话”
+            val localAnswered = isAnsweredLocally()
+            if (missed && !localAnswered) {
+                showMissedCallNotification(conversation)
+            }
+            removeNotification(systemNotificationId)
+            Log.d(
+                "RAYCALL",
+                "call ringing finished: missed=$missed answeredElsewhere=$answeredElsewhere localAnswered=$localAnswered"
+            )
+        }
+
+        while (!finished && SystemClock.elapsedRealtime() - start < CALL_RINGING_TIMEOUT_MS) {
+            Thread.sleep(CALL_RINGING_POLL_INTERVAL_MS)
+            if (finished) break
+            // 本机已接听则立即静默结束响铃状态机，避免对方挂断后被误判为未接来电
+            if (isAnsweredLocally()) {
+                finish(missed = false, answeredElsewhere = true)
+                break
+            }
+            try {
+                if (hasStateApi) {
+                    val response = ncApi.getCallNotificationState(
+                        credentials,
+                        "$callUrl/notification-state"
+                    ).blockingFirst()
+                    when (response.code()) {
+                        200 -> consecutiveNotFound = 0
+                        201 -> {
+                            finish(missed = true)
+                            break
+                        }
+                        403, 404 -> {
+                            consecutiveNotFound++
+                            if (consecutiveNotFound >= CALL_NOTIFICATION_MAX_NOT_FOUND) {
+                                finish(missed = true)
+                                break
+                            }
+                        }
+                        else -> Log.d("RAYCALL", "unexpected call notification state: ${response.code()}")
                     }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to release wake lock", e)
+                } else {
+                    val peers = ncApi.getPeersForCall(credentials, callUrl)
+                        .blockingFirst().ocs?.data.orEmpty()
+                    if (peers.isEmpty()) {
+                        finish(missed = true)
+                        break
+                    }
+                    if (peers.any {
+                            it.actorId == user.userId && it.actorType == Participant.ActorType.USERS
+                        }) {
+                        finish(missed = false, answeredElsewhere = true)
+                        break
+                    }
+                    consecutiveNotFound = 0
                 }
-            }, 120 * 1000L)
+            } catch (e: Exception) {
+                // 瞬时网络失败仅重试，不结束响铃
+                Log.e("RAYCALL", "call state poll failed", e)
+            }
+        }
+        if (!finished) {
+            finish(missed = true)
+        }
+    }
+
+    private fun acquireCallWakeLock(): PowerManager.WakeLock? {
+        return try {
+            val powerManager = applicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager
+            val wakeLock = powerManager.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "nctalk:callringing"
+            )
+            wakeLock.acquire(CALL_RINGING_TIMEOUT_MS + CALL_RINGING_POLL_INTERVAL_MS)
+            wakeLock
         } catch (e: Exception) {
             Log.e(TAG, "Failed to acquire wake lock", e)
+            null
         }
     }
 
@@ -1005,134 +1183,56 @@ class NotificationWorker(context: Context, workerParams: WorkerParameters) : Wor
         notificationManager.cancel(notificationId)
     }
 
-    private fun checkIfCallIsActive(signatureVerification: SignatureVerification, conversation: ConversationModel) {
-        Log.d(TAG, "checkIfCallIsActive")
-        var hasParticipantsInCall = true
-        var inCallOnDifferentDevice = false
-
-        val apiVersion = ApiUtils.getConversationApiVersion(
-            signatureVerification.user!!,
-            intArrayOf(ApiUtils.API_V4, 1)
+    /**
+     * 未接来电通知：无条件展示（对齐 iOS），不再要求“来电通知仍可见”。
+     * conversation 为空（getRoom 失败兜底）时用 push subject/roomToken 构造标题。
+     */
+    fun showMissedCallNotification(conversation: ConversationModel?) {
+        val notificationBuilder = NotificationCompat.Builder(
+            context!!,
+            NotificationUtils.NotificationChannels
+                .NOTIFICATION_CHANNEL_MESSAGES_V4.name
         )
 
-        var isCallNotificationVisible = true
+        val intent = createMainActivityIntent()
+        val displayName = conversation?.displayName?.takeIf { it.isNotBlank() }
+            ?: pushMessage.subject?.takeIf { it.isNotBlank() }
+            ?: pushMessage.id.orEmpty()
 
-        ncApi.getPeersForCall(
-            credentials,
-            ApiUtils.getUrlForCall(
-                apiVersion,
-                signatureVerification.user!!.baseUrl!!,
-                pushMessage.id!!
-            )
-        )
-            .repeatWhen { completed ->
-                completed.zipWith(Observable.range(TIMER_START, TIMER_COUNT)) { _, i -> i }
-                    .flatMap { Observable.timer(TIMER_DELAY, TimeUnit.SECONDS) }
-                    .takeWhile { isCallNotificationVisible && hasParticipantsInCall && !inCallOnDifferentDevice }
-            }
-            .subscribeOn(Schedulers.io())
-            .subscribe(object : Observer<ParticipantsOverall> {
-                override fun onSubscribe(d: Disposable) = Unit
-
-                override fun onNext(participantsOverall: ParticipantsOverall) {
-                    val participantList: List<Participant> = participantsOverall.ocs!!.data!!
-                    hasParticipantsInCall = participantList.isNotEmpty()
-                    if (hasParticipantsInCall) {
-                        for (participant in participantList) {
-                            if (participant.actorId == signatureVerification.user!!.userId &&
-                                participant.actorType == Participant.ActorType.USERS
-                            ) {
-                                inCallOnDifferentDevice = true
-                                break
-                            }
-                        }
-                    }
-                    if (inCallOnDifferentDevice) {
-                        Log.d(TAG, "inCallOnDifferentDevice is true")
-                        removeNotification(pushMessage.timestamp.toInt())
-                    }
-
-                    if (!hasParticipantsInCall) {
-                        showMissedCallNotification(conversation)
-                        Log.d(TAG, "no participants in call")
-                        removeNotification(pushMessage.timestamp.toInt())
-                    }
-
-                    isCallNotificationVisible = NotificationUtils.isNotificationVisible(
-                        context,
-                        pushMessage.timestamp.toInt()
-                    )
-                }
-
-                override fun onError(e: Throwable) {
-                    Log.e(TAG, "Error in getPeersForCall", e)
-                    if (isCallNotificationVisible) {
-                        showMissedCallNotification(conversation)
-                    }
-                    removeNotification(pushMessage.timestamp.toInt())
-                }
-
-                override fun onComplete() {
-                    if (isCallNotificationVisible) {
-                        // this state can be reached when call timeout is reached.
-                        showMissedCallNotification(conversation)
-                    }
-
-                    removeNotification(pushMessage.timestamp.toInt())
-                }
-            })
-    }
-
-    fun showMissedCallNotification(conversation: ConversationModel) {
-        val isOngoingCallNotificationVisible = NotificationUtils.isNotificationVisible(
-            context,
-            pushMessage.timestamp.toInt()
-        )
-
-        if (isOngoingCallNotificationVisible) {
-            val notificationBuilder = NotificationCompat.Builder(
-                context!!,
-                NotificationUtils.NotificationChannels
-                    .NOTIFICATION_CHANNEL_MESSAGES_V4.name
-            )
-
-            val intent = createMainActivityIntent()
-
-            val notification: Notification = notificationBuilder
-                .setContentTitle(
-                    String.format(
-                        context!!.resources.getString(R.string.nc_missed_call),
-                        conversation.displayName
-                    )
+        val notification: Notification = notificationBuilder
+            .setContentTitle(
+                String.format(
+                    context!!.resources.getString(R.string.nc_missed_call),
+                    displayName
                 )
-                .setSmallIcon(R.drawable.ic_baseline_phone_missed_24)
-                /**
-                 * 无法被用户手动滑动清除‌
-                 * ‌不会被“清除所有通知”操作移除‌
-                 * ‌通常用于表示正在进行的后台任务‌，如音乐播放、文件下载、导航或通话等
-                 */
-                .setOngoing(true)
-                .setAutoCancel(true)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
-                .setContentIntent(createUniquePendingIntent(intent))
-                .build()
+            )
+            .setSmallIcon(R.drawable.ic_baseline_phone_missed_24)
+            /**
+             * 无法被用户手动滑动清除‌
+             * ‌不会被“清除所有通知”操作移除‌
+             * ‌通常用于表示正在进行的后台任务‌，如音乐播放、文件下载、导航或通话等
+             */
+            .setOngoing(true)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(createUniquePendingIntent(intent))
+            .build()
 
-            val notificationId: Int = SystemClock.uptimeMillis().toInt()
-            if (ActivityCompat.checkSelfPermission(
-                    applicationContext,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                // here to request the missing permissions, and then overriding
-                //   public void onRequestPermissionsResult(int requestCode, String[] permissions,
-                //                                          int[] grantResults)
-                // to handle the case where the user grants the permission. See the documentation
-                // for ActivityCompat#requestPermissions for more details.
-                return
-            }
-            notificationManager.notify(notificationId, notification)
-            Log.d(TAG, "'you missed a call' notification was created")
+        val notificationId: Int = SystemClock.uptimeMillis().toInt()
+        if (ActivityCompat.checkSelfPermission(
+                applicationContext,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            // here to request the missing permissions, and then overriding
+            //   public void onRequestPermissionsResult(int requestCode, String[] permissions,
+            //                                          int[] grantResults)
+            // to handle the case where the user grants the permission. See the documentation
+            // for ActivityCompat#requestPermissions for more details.
+            return
         }
+        notificationManager.notify(notificationId, notification)
+        Log.d("RAYCALL", "'you missed a call' notification was created")
     }
 
     private fun createMainActivityIntent(): Intent {
@@ -1350,9 +1450,12 @@ class NotificationWorker(context: Context, workerParams: WorkerParameters) : Wor
         private const val TYPE_ADMIN_NOTIFICATIONS = "admin_notifications"
         private const val SPREED_APP = "spreed"
         private const val ADMIN_NOTIFICATION_TALK = "admin_notification_talk"
-        private const val TIMER_START = 1
-        private const val TIMER_COUNT = 12
-        private const val TIMER_DELAY: Long = 5
+        private const val CALL_RINGING_POLL_INTERVAL_MS: Long = 5_000
+        private const val CALL_RINGING_TIMEOUT_MS: Long = 45_000
+        private const val CALL_NOTIFICATION_MAX_NOT_FOUND = 3
+        private const val CALL_GET_ROOM_TIMEOUT_SEC: Long = 10
+        // 前台保活通知专用固定 id，与来电横幅的 timestamp id 严格分离
+        private const val CALL_RINGING_FOREGROUND_NOTIFICATION_ID = -0x2612221C
         private const val LINEBREAK: String = "\n"
     }
 }

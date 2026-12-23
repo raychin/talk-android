@@ -35,6 +35,7 @@ import com.nextcloud.talk.utils.ApiUtils
 import com.nextcloud.talk.utils.CapabilitiesUtil.hasSpreedFeatureCapability
 import com.nextcloud.talk.utils.NotificationUtils
 import com.nextcloud.talk.utils.SpreedFeatures
+import com.nextcloud.talk.utils.singletons.ApplicationWideCurrentRoomHolder
 import com.nextcloud.talk.utils.bundle.BundleKeys
 import com.nextcloud.talk.utils.bundle.BundleKeys.KEY_CALL_VOICE_ONLY
 import com.nextcloud.talk.utils.bundle.BundleKeys.KEY_ROOM_ONE_TO_ONE
@@ -71,9 +72,12 @@ class CallNotificationActivity : CallBaseActivity() {
     private var binding: CallNotificationActivityBinding? = null
     private var isResumed = false
     private var pendingProceedToCall = false
+    private var notificationCancelHandler: Handler? = null
+    private var notificationCancelRunnable: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Log.d("RAYCALL", "CallNotificationActivity onCreate")
         wakeUpScreen()
 
         sharedApplication!!.componentApplication.inject(this)
@@ -81,13 +85,37 @@ class CallNotificationActivity : CallBaseActivity() {
         setContentView(binding!!.root)
         hideNavigationIfNoPipAvailable()
 
-        handleExtras()
-        userBeingCalled = userManager.getUserWithId(internalUserId).blockingGet()
+        bindFromIntent(intent)
+        initClickListeners()
+    }
+
+    /**
+     * singleTask 复用实例时点击横幅会走 onNewIntent（而非 onCreate），
+     * 必须刷新 intent/extras 并重启通知消失检测，否则沿用旧 notificationTimestamp 会立即 finish，表现为点击无响应。
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        Log.d("RAYCALL", "CallNotificationActivity onNewIntent")
+        setIntent(intent)
+        bindFromIntent(intent)
+    }
+
+    private fun bindFromIntent(intent: Intent?) {
+        handleExtras(intent)
+        userBeingCalled = if (internalUserId != -1L) {
+            userManager.getUserWithId(internalUserId).blockingGet()
+        } else {
+            null
+        }
+        Log.d(
+            "RAYCALL",
+            "bindFromIntent roomToken=$roomToken ts=$notificationTimestamp uid=$internalUserId " +
+                "userId=${userBeingCalled?.userId} id=${userBeingCalled?.id}"
+        )
 
         setupCallTypeDescription()
         binding!!.conversationNameTextView.text = displayName
         setupAvatar(isOneToOneCall, conversationName)
-        initClickListeners()
         setupNotificationCanceledRoutine()
     }
 
@@ -112,28 +140,30 @@ class CallNotificationActivity : CallBaseActivity() {
                 }
 
                 override fun onDismissError() {
-                    Log.e(TAG, "Error dismissing keyguard")
+                    Log.e("RAYCALL", "Error dismissing keyguard, 请解锁后接听")
                 }
             })
         }
     }
 
-    private fun handleExtras() {
-        val extras = intent.extras!!
+    private fun handleExtras(source: Intent?) {
+        val extras = source?.extras ?: Bundle().also {
+            Log.w("RAYCALL", "handleExtras: intent extras missing")
+        }
         roomToken = extras.getString(KEY_ROOM_TOKEN, "")
         notificationTimestamp = extras.getInt(BundleKeys.KEY_NOTIFICATION_TIMESTAMP)
         displayName = extras.getString(BundleKeys.KEY_CONVERSATION_DISPLAY_NAME, "")
         callFlag = extras.getInt(BundleKeys.KEY_CALL_FLAG)
         isOneToOneCall = extras.getBoolean(KEY_ROOM_ONE_TO_ONE)
         conversationName = extras.getString(BundleKeys.KEY_CONVERSATION_NAME, "")
-        internalUserId = extras.getLong(BundleKeys.KEY_INTERNAL_USER_ID)
+        internalUserId = extras.getLong(BundleKeys.KEY_INTERNAL_USER_ID, -1L)
     }
 
     private fun setupAvatar(isOneToOneCall: Boolean, conversationName: String?) {
-        if (isOneToOneCall) {
+        if (isOneToOneCall && userBeingCalled != null && !conversationName.isNullOrEmpty()) {
             binding!!.avatarImageView.loadUserAvatar(
                 userBeingCalled!!,
-                conversationName!!,
+                conversationName,
                 true,
                 false
             )
@@ -143,8 +173,16 @@ class CallNotificationActivity : CallBaseActivity() {
     }
 
     private fun setupCallTypeDescription() {
+        val currentUser = userBeingCalled
+        if (currentUser == null) {
+            binding!!.incomingCallVoiceOrVideoTextView.text = String.format(
+                resources.getString(R.string.nc_call_unknown),
+                resources.getString(R.string.nc_app_name)
+            )
+            return
+        }
         val apiVersion = ApiUtils.getConversationApiVersion(
-            userBeingCalled!!,
+            currentUser,
             intArrayOf(
                 ApiUtils.API_V4,
                 ApiUtils.API_V3,
@@ -152,9 +190,10 @@ class CallNotificationActivity : CallBaseActivity() {
             )
         )
 
-        if (apiVersion >= ApiUtils.API_V3) {
+        val spreedCapability = currentUser.capabilities?.spreedCapability
+        if (apiVersion >= ApiUtils.API_V3 && spreedCapability != null) {
             val hasCallFlags = hasSpreedFeatureCapability(
-                userBeingCalled?.capabilities?.spreedCapability!!,
+                spreedCapability,
                 SpreedFeatures.CONVERSATION_CALL_FLAGS
             )
             if (hasCallFlags) {
@@ -182,18 +221,25 @@ class CallNotificationActivity : CallBaseActivity() {
     }
 
     private fun setupNotificationCanceledRoutine() {
+        // onNewIntent 复用时会再次调用，先移除旧回调避免多个轮询并存、旧 timestamp 误判
+        notificationCancelRunnable?.let { notificationCancelHandler?.removeCallbacks(it) }
         val notificationHandler = Handler(Looper.getMainLooper())
-        notificationHandler.post(object : Runnable {
+        notificationCancelHandler = notificationHandler
+        val runnable = object : Runnable {
             override fun run() {
-                if (NotificationUtils.isNotificationVisible(context, notificationTimestamp!!.toInt())) {
+                val ts = notificationTimestamp
+                if (ts != null && NotificationUtils.isNotificationVisible(context, ts)) {
                     notificationHandler.postDelayed(this, ONE_SECOND)
                 } else if (isResumed) {
+                    Log.d("RAYCALL", "notification not visible, finish CallNotificationActivity ts=$ts")
                     finish()
                 } else {
                     notificationHandler.post(this)
                 }
             }
-        })
+        }
+        notificationCancelRunnable = runnable
+        notificationHandler.post(runnable)
     }
 
     override fun onStart() {
@@ -210,16 +256,19 @@ class CallNotificationActivity : CallBaseActivity() {
 
     private fun initClickListeners() {
         binding!!.callAnswerVoiceOnlyView.setOnClickListener {
-            Log.d(TAG, "accept call (voice only)")
+            Log.d("RAYCALL", "accept call (voice only)")
             intent.putExtra(KEY_CALL_VOICE_ONLY, true)
             proceedToCall()
         }
         binding!!.callAnswerCameraView.setOnClickListener {
-            Log.d(TAG, "accept call (with video)")
+            Log.d("RAYCALL", "accept call (with video)")
             intent.putExtra(KEY_CALL_VOICE_ONLY, false)
             proceedToCall()
         }
-        binding!!.hangupButton.setOnClickListener { hangup() }
+        binding!!.hangupButton.setOnClickListener {
+            Log.d("RAYCALL", "decline call")
+            hangup()
+        }
     }
 
     private fun hangup() {
@@ -240,6 +289,11 @@ class CallNotificationActivity : CallBaseActivity() {
     }
 
     private fun doProceedToCall() {
+        // 标记本机已接听该房间来电，阻止 NotificationWorker 状态机在对方挂断后误弹“未接来电”
+        roomToken?.let {
+            ApplicationWideCurrentRoomHolder.getInstance().answeredLocallyRoomToken = it
+            Log.d("RAYCALL", "doProceedToCall mark answeredLocallyRoomToken=$it")
+        }
         // 修复锁屏、其他应用及app内部接听崩溃问题
         val callIntent = Intent(sharedApplication, CallActivity::class.java)
         intent.putExtra(KEY_ROOM_ONE_TO_ONE, isOneToOneCall)
@@ -290,11 +344,10 @@ class CallNotificationActivity : CallBaseActivity() {
     private fun isInCallWithVideo(callFlag: Int): Boolean = (callFlag and Participant.InCallFlags.WITH_VIDEO) > 0
 
     override fun onStop() {
-        // val notificationManager = NotificationManagerCompat.from(context)
-        // notificationManager.cancel(notificationTimestamp!!)
-        // 确保在 onStop 时也取消通知（作为备用）
-        cancelIncomingCallNotification()
-
+        // 阶段 B 文件3④ / 计划 4.2：不再在 onStop 无条件取消来电通知。
+        // 响铃状态机以服务端状态为结束条件、不以通知可见性中断；若 onStop 取消通知，
+        // 回到前台时 setupNotificationCanceledRoutine 会误判通知已消失并立即 finish，且用户切后台后横幅丢失。
+        // 接听(doProceedToCall)、拒接(hangup)、状态机结束仍会各自主动取消通知。
         super.onStop()
     }
 
@@ -304,6 +357,9 @@ class CallNotificationActivity : CallBaseActivity() {
             handler!!.removeCallbacksAndMessages(null)
             handler = null
         }
+        notificationCancelRunnable?.let { notificationCancelHandler?.removeCallbacks(it) }
+        notificationCancelRunnable = null
+        notificationCancelHandler = null
         super.onDestroy()
     }
 

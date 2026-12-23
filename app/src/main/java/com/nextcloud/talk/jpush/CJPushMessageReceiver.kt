@@ -10,6 +10,7 @@ package com.nextcloud.talk.jpush
 import android.content.Context
 import android.util.Log
 import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequest
 import androidx.work.WorkManager
 import cn.jpush.android.api.CmdMessage
@@ -146,10 +147,17 @@ class CJPushMessageReceiver : JPushMessageReceiver() {
             val notificationWork =
                 OneTimeWorkRequest.Builder(NotificationWorker::class.java).setInputData(messageData)
                     .build()
+            // 以签名后的 subject 作为唯一工作名去重，避免同一来电经多通道/重发导致多个 Worker 各自弹横幅
+            val uniqueWorkName = "nctalk_push_" + (subject + signature).hashCode()
             try {
-                WorkManager.getInstance(context.applicationContext).enqueue(notificationWork)
+                WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+                    uniqueWorkName,
+                    ExistingWorkPolicy.KEEP,
+                    notificationWork
+                )
+                Log.d("RAYCALL", "enqueueUniqueWork: $uniqueWorkName")
             } catch (e: Exception) {
-                Log.e("RayPush", "Failed to enqueue work: ${e.message}", e)
+                Log.e("RAYCALL", "Failed to enqueue work: ${e.message}", e)
             }
         }
     }

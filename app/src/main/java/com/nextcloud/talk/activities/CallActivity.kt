@@ -629,7 +629,13 @@ class CallActivity : CallBaseActivity() {
             )
         }
 
-        when (CapabilitiesUtil.getRecordingConsentType(conversationUser.capabilities!!.spreedCapability!!)) {
+        val spreedCapability = conversationUser?.capabilities?.spreedCapability
+        if (spreedCapability == null) {
+            Log.w("RAYCALL", "checkRecordingConsentAndInitiateCall spreedCapability is null, skip consent")
+            initiateCall()
+            return
+        }
+        when (CapabilitiesUtil.getRecordingConsentType(spreedCapability)) {
             CapabilitiesUtil.RECORDING_CONSENT_NOT_REQUIRED -> initiateCall()
             CapabilitiesUtil.RECORDING_CONSENT_REQUIRED -> askForRecordingConsent()
             CapabilitiesUtil.RECORDING_CONSENT_DEPEND_ON_CONVERSATION -> {
@@ -657,7 +663,7 @@ class CallActivity : CallBaseActivity() {
 
                         override fun onError(e: Throwable) {
                             Log.e(TAG, "Failed to get room", e)
-                            Snackbar.make(binding!!.root, R.string.nc_common_error_sorry, Snackbar.LENGTH_LONG).show()
+                            onCallSetupFailed("recordingConsentGetRoom", e)
                         }
 
                         override fun onComplete() {
@@ -670,15 +676,15 @@ class CallActivity : CallBaseActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (hasSpreedFeatureCapability(
-                conversationUser.capabilities!!.spreedCapability!!,
-                SpreedFeatures.RECORDING_V1
-            ) &&
+        val spreedCapability = conversationUser?.capabilities?.spreedCapability
+        if (spreedCapability != null &&
+            hasSpreedFeatureCapability(spreedCapability, SpreedFeatures.RECORDING_V1) &&
             othersInCall &&
             elapsedSeconds.toInt() >= CALL_TIME_ONE_HOUR
         ) {
             showCallRunningSinceOneHourOrMoreInfo()
         }
+        // 阶段 B⑧：锁屏/后台返回后若仍停留在建连态，尝试重连（网络已恢复时由 onMessageEvent 处理）
     }
 
     fun sendReaction(emoji: String?) {
@@ -1079,7 +1085,7 @@ class CallActivity : CallBaseActivity() {
         //     }
         // }
         if (permissionUtil!!.isMicrophonePermissionGranted()) {
-            // TODO RAY 这里是弹出的提示，可以不需要，看需求决定
+            // RAY 这里是弹出的横幅通知：点击返回通话，可以不需要，看需求决定
             // CallForegroundService.start(applicationContext, conversationDisplayName, intent.extras)
 
             Log.d("Ray", "Microphone permission granted, checking if need to enable")
@@ -1483,6 +1489,7 @@ class CallActivity : CallBaseActivity() {
 
                 override fun onError(e: Throwable) {
                     Log.e(TAG, e.message, e)
+                    onCallSetupFailed("fetchSignalingSettings", e)
                 }
 
                 override fun onComplete() {
@@ -1561,8 +1568,7 @@ class CallActivity : CallBaseActivity() {
 
                 override fun onError(e: Throwable) {
                     Log.e(TAG, "Failed to fetch capabilities", e)
-                    Snackbar.make(binding!!.root, R.string.nc_common_error_sorry, Snackbar.LENGTH_LONG).show()
-                    // unused atm
+                    onCallSetupFailed("checkCapabilities", e)
                 }
 
                 override fun onComplete() {
@@ -1577,9 +1583,22 @@ class CallActivity : CallBaseActivity() {
             .toSet()
 
     private fun joinRoomAndCall() {
-        callSession = ApplicationWideCurrentRoomHolder.getInstance().session
-        Log.e("Ray", "ApplicationWideCurrentRoomHolder.getInstance().session = ${ApplicationWideCurrentRoomHolder
-            .getInstance().session}")
+        val holder = ApplicationWideCurrentRoomHolder.getInstance()
+        // 只有 holder 记录的房间与当前 roomToken 一致且 session 非空时才可复用；
+        // 否则说明是残留的上一通通话 session（跨房间/来电接听），必须用 joinRoom 重新获取本房间 session，
+        // 否则用旧 session join 新房间，信令服务器不回 room 消息，导致永远收不到 roomJoined、一直转圈。
+        val canReuseSession = holder.session.isNotEmpty() && holder.currentRoomToken == roomToken
+        if (!canReuseSession) {
+            Log.d(
+                "RAYCALL",
+                "joinRoomAndCall session stale, reset holder holderRoom=${holder.currentRoomToken} " +
+                    "roomToken=$roomToken oldSession=${holder.session}"
+            )
+            holder.session = ""
+            holder.currentRoomToken = roomToken
+        }
+        callSession = holder.session
+        Log.d("RAYCALL", "joinRoomAndCall canReuseSession=$canReuseSession callSession=$callSession roomToken=$roomToken")
         val apiVersion = ApiUtils.getConversationApiVersion(conversationUser, intArrayOf(ApiUtils.API_V4, 1))
         Log.d(TAG, "joinRoomAndCall")
         Log.d(TAG, "   baseUrl= $baseUrl")
@@ -1612,6 +1631,7 @@ class CallActivity : CallBaseActivity() {
 
                     override fun onError(e: Throwable) {
                         Log.e(TAG, "joinRoom onError", e)
+                        onCallSetupFailed("joinRoom", e)
                     }
 
                     override fun onComplete() {
@@ -1625,6 +1645,11 @@ class CallActivity : CallBaseActivity() {
     }
 
     private fun callOrJoinRoomViaWebSocket() {
+        Log.d(
+            "RAYCALL",
+            "callOrJoinRoomViaWebSocket hasExternalSignalingServer=$hasExternalSignalingServer " +
+                "roomToken=$roomToken callSession=$callSession"
+        )
         if (hasExternalSignalingServer) {
             webSocketClient!!.joinRoomWithRoomTokenAndSession(
                 roomToken!!,
@@ -1637,6 +1662,7 @@ class CallActivity : CallBaseActivity() {
     }
 
     private fun performCall() {
+        Log.d("RAYCALL", "performCall roomToken=$roomToken callSession=$callSession")
         fun getRoomAndContinue() {
             val getRoomApiVersion = ApiUtils.getConversationApiVersion(
                 conversationUser,
@@ -1926,6 +1952,11 @@ class CallActivity : CallBaseActivity() {
     }
 
     private fun initiateCall() {
+        Log.d(
+            "RAYCALL",
+            "initiateCall isConnectionEstablished=$isConnectionEstablished hasExternalSignalingServer=" +
+                "$hasExternalSignalingServer webSocketClient=${webSocketClient != null} roomToken=$roomToken"
+        )
         if (isConnectionEstablished) {
             Log.d(TAG, "connection already established")
             return
@@ -1941,6 +1972,11 @@ class CallActivity : CallBaseActivity() {
         if (webSocketCommunicationEvent.getHashMap() != null) {
             when (webSocketCommunicationEvent.getType()) {
                 "hello" -> {
+                    Log.d(
+                        "RAYCALL",
+                        "onMessageEvent hello roomToken=$roomToken currentCallStatus=$currentCallStatus " +
+                            "oldResumeId=${webSocketCommunicationEvent.getHashMap()?.containsKey("oldResumeId")}"
+                    )
                     Log.d(TAG, "onMessageEvent 'hello'")
 
                     hasMCU = webSocketClient!!.hasMCU()
@@ -1979,18 +2015,42 @@ class CallActivity : CallBaseActivity() {
 
                     if (!webSocketCommunicationEvent.getHashMap()!!.containsKey("oldResumeId")) {
                         if (currentCallStatus === CallStatus.RECONNECTING) {
+                            // 重连后服务端未认可 resumeId，会话失效，挂断重来
+                            Log.d("RAYCALL", "hello without oldResumeId while RECONNECTING -> hangup")
                             hangup(false, false)
                         } else {
-                            setCallState(CallStatus.RECONNECTING)
-                            runOnUiThread { initiateCall() }
+                            // 首次建连收到 hello（无 oldResumeId）属正常握手：initiateCall 已建立 WebSocket 并
+                            // 发出 joinRoom，不应切到 RECONNECTING 并重跑 initiateCall（会造成重复 join 与转圈卡死），
+                            // 静待 roomJoined 驱动 performCall。
+                            Log.d(
+                                "RAYCALL",
+                                "hello without oldResumeId on $currentCallStatus, wait for roomJoined"
+                            )
                         }
                     }
                 }
 
+                "helloReconnected" -> {
+                    Log.d(
+                        "RAYCALL",
+                        "onMessageEvent helloReconnected status=$currentCallStatus established=$isConnectionEstablished"
+                    )
+                    // 阶段 B 文件1⑨：重连握手成功后若仍未建立通话，补发当前房间 join，避免重连后无 roomJoined 一直转圈
+                    if (!isConnectionEstablished && currentCallStatus === CallStatus.CONNECTING) {
+                        runOnUiThread { callOrJoinRoomViaWebSocket() }
+                    }
+                }
+
                 "roomJoined" -> {
+                    val joinedRoomToken = webSocketCommunicationEvent.getHashMap()!!["roomToken"]
+                    Log.d(
+                        "RAYCALL",
+                        "onMessageEvent roomJoined joinedRoomToken=$joinedRoomToken roomToken=$roomToken " +
+                            "match=${joinedRoomToken == roomToken}"
+                    )
                     Log.d(TAG, "onMessageEvent 'roomJoined'")
                     startSendingNick()
-                    if (webSocketCommunicationEvent.getHashMap()!!["roomToken"] == roomToken) {
+                    if (joinedRoomToken == roomToken) {
                         performCall()
                     }
                 }
@@ -2056,7 +2116,11 @@ class CallActivity : CallBaseActivity() {
     }
 
     private fun hangup(shutDownView: Boolean, endCallForAll: Boolean) {
-        Log.d(TAG, "hangup! shutDownView=$shutDownView")
+        Log.d(
+            "RAYCALL",
+            "hangup shutDownView=$shutDownView endCallForAll=$endCallForAll " +
+                "isOneToOneConversation=$isOneToOneConversation isModerator=$isModerator roomToken=$roomToken"
+        )
         if (shutDownView) {
             setCallState(CallStatus.LEAVING)
         }
@@ -2145,8 +2209,13 @@ class CallActivity : CallBaseActivity() {
             callParticipantList!!.destroy()
         }
         val endCall: Boolean? = if (endCallForAll) true else null
+        val leaveCallUrl = ApiUtils.getUrlForCall(apiVersion, baseUrl, roomToken!!)
+        Log.d(
+            "RAYCALL",
+            "leaveCall request apiVersion=$apiVersion endCall=$endCall url=$leaveCallUrl"
+        )
 
-        ncApi!!.leaveCall(credentials, ApiUtils.getUrlForCall(apiVersion, baseUrl, roomToken!!), endCall)
+        ncApi!!.leaveCall(credentials, leaveCallUrl, endCall)
             .subscribeOn(Schedulers.io())
             .observeOn(AndroidSchedulers.mainThread())
             .subscribe(object : Observer<GenericOverall> {
@@ -2155,6 +2224,7 @@ class CallActivity : CallBaseActivity() {
                 }
 
                 override fun onNext(genericOverall: GenericOverall) {
+                    Log.d("RAYCALL", "leaveCall onNext endCall=$endCall")
                     if (switchToRoomToken.isNotEmpty()) {
                         val intent = Intent(context, ChatActivity::class.java)
                         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -2176,6 +2246,7 @@ class CallActivity : CallBaseActivity() {
                 }
 
                 override fun onError(e: Throwable) {
+                    Log.e("RAYCALL", "leaveCall onError endCall=$endCall", e)
                     Log.w(TAG, "Something went wrong when leaving the call", e)
                     finish()
                 }
@@ -2298,14 +2369,18 @@ class CallActivity : CallBaseActivity() {
          * feat: 一对一通话，对方挂断后自动挂断 add by ray on 2026/03/24
          */
         if (isOneToOneConversation && left.isNotEmpty()) {
-            Log.d("Ray", "isOneToOneConversation left hangup call")
-            // hangup(shutDownView = true, endCallForAll = false)
-            // return
             val leftSessionIds = left.mapNotNull { it.sessionId }.toSet()
             val activeSessionIds = (joined + updated + unchanged).mapNotNull { it.sessionId }.toSet()
+            val otherLeftNotActive = leftSessionIds.none { it in activeSessionIds }
+            Log.d(
+                "RAYCALL",
+                "participants oneToOne left=${left.size} leftIds=$leftSessionIds " +
+                    "activeIds=$activeSessionIds isSelfInCall=$isSelfInCall " +
+                    "currentCallStatus=$currentCallStatus otherLeftNotActive=$otherLeftNotActive"
+            )
             // 只有当对方确实不在通话中时才挂断
-            if (leftSessionIds.none { it in activeSessionIds }) {
-                Log.d("Ray", "isOneToOneConversation left hangup call")
+            if (otherLeftNotActive) {
+                Log.d("RAYCALL", "participants oneToOne trigger hangup")
                 hangup(shutDownView = true, endCallForAll = false)
                 return
             }
@@ -2728,6 +2803,7 @@ class CallActivity : CallBaseActivity() {
 
     private fun setCallState(callState: CallStatus) {
         if (currentCallStatus == null || currentCallStatus !== callState) {
+            Log.d("RAYCALL", "CallActivity setCallState ${currentCallStatus} -> $callState roomToken=$roomToken")
             currentCallStatus = callState
             if (handler == null) {
                 handler = Handler(Looper.getMainLooper())
@@ -2735,10 +2811,17 @@ class CallActivity : CallBaseActivity() {
                 handler!!.removeCallbacksAndMessages(null)
             }
             when (callState) {
-                CallStatus.CONNECTING -> handler!!.post { handleCallStateConnected() }
+                CallStatus.CONNECTING -> {
+                    handler!!.post { handleCallStateConnected() }
+                    // 阶段 B②：建连超时兜底，避免永远停在转圈界面
+                    handler!!.postDelayed({ handleCallStateConnectingTimeout() }, CONNECTING_TIMEOUT)
+                }
                 CallStatus.CALLING_TIMEOUT -> handler!!.post { handleCallStateCallingTimeout() }
                 CallStatus.PUBLISHER_FAILED -> handler!!.post { handleCallStatePublisherFailed() }
-                CallStatus.RECONNECTING -> handler!!.post { handleCallStateReconnecting() }
+                CallStatus.RECONNECTING -> {
+                    handler!!.post { handleCallStateReconnecting() }
+                    handler!!.postDelayed({ handleCallStateConnectingTimeout() }, CONNECTING_TIMEOUT)
+                }
                 CallStatus.JOINED -> {
                     handler!!.postDelayed({ setCallState(CallStatus.CALLING_TIMEOUT) }, CALLING_TIMEOUT)
                     handler!!.post { handleCallStateJoined() }
@@ -2848,6 +2931,30 @@ class CallActivity : CallBaseActivity() {
         }
         if (binding!!.callStates.errorImageView.visibility != View.GONE) {
             binding!!.callStates.errorImageView.visibility = View.GONE
+        }
+    }
+
+    private fun handleCallStateConnectingTimeout() {
+        if (currentCallStatus !== CallStatus.CONNECTING && currentCallStatus !== CallStatus.RECONNECTING) {
+            return
+        }
+        Log.e("RAYCALL", "handleCallStateConnectingTimeout status=$currentCallStatus -> hangup")
+        Snackbar.make(binding!!.root, R.string.nc_common_error_sorry, Snackbar.LENGTH_LONG).show()
+        hangup(shutDownView = true, endCallForAll = false)
+    }
+
+    /**
+     * 阶段 B③：建连各阶段 onError 统一兜底——提示错误并退出转圈，避免仅 Log.e 后一直转圈。
+     */
+    private fun onCallSetupFailed(stage: String, e: Throwable) {
+        Log.e("RAYCALL", "onCallSetupFailed stage=$stage status=$currentCallStatus", e)
+        runOnUiThread {
+            if (!isConnectionEstablished && currentCallStatus !== CallStatus.LEAVING &&
+                currentCallStatus !== CallStatus.OFFLINE
+            ) {
+                Snackbar.make(binding!!.root, R.string.nc_common_error_sorry, Snackbar.LENGTH_LONG).show()
+                hangup(shutDownView = true, endCallForAll = false)
+            }
         }
     }
 
@@ -3152,8 +3259,19 @@ class CallActivity : CallBaseActivity() {
     @Subscribe(threadMode = ThreadMode.BACKGROUND)
     fun onMessageEvent(networkEvent: NetworkEvent) {
         if (networkEvent.networkConnectionEvent == NetworkEvent.NetworkConnectionEvent.NETWORK_CONNECTED) {
+            Log.d("RAYCALL", "NetworkEvent NETWORK_CONNECTED status=$currentCallStatus")
             if (handler != null) {
                 handler!!.removeCallbacksAndMessages(null)
+            }
+            // 阶段 B⑧：网络恢复时若仍卡在建连态，重新发起连接
+            if (currentCallStatus === CallStatus.CONNECTING ||
+                currentCallStatus === CallStatus.RECONNECTING ||
+                currentCallStatus === CallStatus.OFFLINE
+            ) {
+                runOnUiThread {
+                    initiateCall()
+                    handler?.postDelayed({ handleCallStateConnectingTimeout() }, CONNECTING_TIMEOUT)
+                }
             }
         } else if (networkEvent.networkConnectionEvent ==
             NetworkEvent.NetworkConnectionEvent.NETWORK_DISCONNECTED
@@ -3329,6 +3447,8 @@ class CallActivity : CallBaseActivity() {
         private const val ANGLE_LANDSCAPE_LEFT_THRESHOLD_MAX = 280
 
         private const val CALLING_TIMEOUT: Long = 45000
+        // 阶段 B②：CONNECTING/RECONNECTING 阶段整体超时，避免建连失败时永久转圈
+        private const val CONNECTING_TIMEOUT: Long = 30000
         private const val PULSE_ANIMATION_DURATION: Int = 310
 
         private const val DELAY_ON_ERROR_STOP_THRESHOLD: Int = 16
