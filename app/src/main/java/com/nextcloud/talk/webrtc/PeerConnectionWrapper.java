@@ -127,17 +127,17 @@ public class PeerConnectionWrapper {
         // 启用持续 ICE 候选收集，提高在 NAT 环境下的连接成功率，每当网络接口变化，WebRTC 会重新收集并回调 onIceCandidate()
         configuration.continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY;
 
-        // 将所有媒体流复用到一个传输通道上，减少端口占用和 NAT 穿透复杂度。
-        configuration.bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE;
-        // TCP 候选策略：DISABLED (通常推荐)
-        // 除非在严格限制 UDP 的企业网络环境中，否则禁用 TCP 候选项以避免不必要的握手延迟。
-        // 如果必须支持极端受限网络，可设为 ENABLED，但需配合 turn:transport=tcp。
-        configuration.tcpCandidatePolicy = PeerConnection.TcpCandidatePolicy.DISABLED;
-        // ICE 候选池大小：2-4 (优化建连速度)
-        // 预先生成少量候选项，加速首次连接建立。0 表示不预生成。
-        configuration.iceCandidatePoolSize = 2;
-        // 如果完全通过 TURN 中继，假设链路可达，加快状态转换
-        configuration.presumeWritableWhenFullyRelayed = true;
+//        // 将所有媒体流复用到一个传输通道上，减少端口占用和 NAT 穿透复杂度。
+//        configuration.bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE;
+//        // TCP 候选策略：DISABLED (通常推荐)
+//        // 除非在严格限制 UDP 的企业网络环境中，否则禁用 TCP 候选项以避免不必要的握手延迟。
+//        // 如果必须支持极端受限网络，可设为 ENABLED，但需配合 turn:transport=tcp。
+//        configuration.tcpCandidatePolicy = PeerConnection.TcpCandidatePolicy.DISABLED;
+//        // ICE 候选池大小：2-4 (优化建连速度)
+//        // 预先生成少量候选项，加速首次连接建立。0 表示不预生成。
+//        configuration.iceCandidatePoolSize = 2;
+//        // 如果完全通过 TURN 中继，假设链路可达，加快状态转换
+//        configuration.presumeWritableWhenFullyRelayed = true;
 
         peerConnection = peerConnectionFactory.createPeerConnection(configuration, new InitialPeerConnectionObserver());
 
