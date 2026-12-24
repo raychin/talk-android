@@ -6,6 +6,8 @@
  */
 package com.nextcloud.talk.ui.dialog
 
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.text.format.DateUtils
 import android.view.LayoutInflater
@@ -28,9 +30,10 @@ import com.nextcloud.talk.utils.database.user.CurrentUserProviderOld
 import javax.inject.Inject
 
 @AutoInjector(NextcloudTalkApplication::class)
-class DialogBanListFragment(val roomToken: String) : DialogFragment() {
+class DialogBanListFragment : DialogFragment() {
 
     lateinit var binding: FragmentDialogBanListBinding
+    private lateinit var roomToken: String
 
     @Inject
     lateinit var viewThemeUtils: ViewThemeUtils
@@ -71,6 +74,20 @@ class DialogBanListFragment(val roomToken: String) : DialogFragment() {
                 unBanActor(bans[position].id!!.toInt())
             }
             return binding.root
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        roomToken = requireArguments().getString(ARG_ROOM_TOKEN) ?: error("Missing room token")
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // 26/12/24 修复：封禁清单按全屏页面显示，而不是默认包裹内容的 Dialog 窗口。
+        dialog?.window?.apply {
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         }
     }
 
@@ -133,8 +150,16 @@ class DialogBanListFragment(val roomToken: String) : DialogFragment() {
     }
 
     companion object {
+        const val TAG = "DialogBanListFragment"
+        private const val ARG_ROOM_TOKEN = "roomToken"
+
         @JvmStatic
-        fun newInstance(roomToken: String) = DialogBanListFragment(roomToken)
+        fun newInstance(roomToken: String): DialogBanListFragment =
+            DialogBanListFragment().apply {
+                arguments = Bundle().apply {
+                    putString(ARG_ROOM_TOKEN, roomToken)
+                }
+            }
         const val ONE_SEC = 1000L
     }
 }

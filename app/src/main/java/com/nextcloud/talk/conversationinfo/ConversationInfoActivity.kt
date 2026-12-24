@@ -21,7 +21,6 @@ import androidx.annotation.DrawableRes
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.toDrawable
-import androidx.fragment.app.FragmentTransaction
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -895,14 +894,9 @@ class ConversationInfoActivity : BaseActivity() {
     }
 
     private fun listBans() {
-        val fragmentManager = supportFragmentManager
-        val newFragment = DialogBanListFragment(conversationToken)
-        val transaction = fragmentManager.beginTransaction()
-        transaction.setTransition(FragmentTransaction.TRANSIT_FRAGMENT_OPEN)
-        transaction
-            .add(android.R.id.content, newFragment)
-            .addToBackStack(null)
-            .commit()
+        // 26/12/24 修复：使用 DialogFragment 的模态窗口，避免作为普通 Fragment 添加后触摸穿透到资讯页。
+        DialogBanListFragment.newInstance(conversationToken)
+            .show(supportFragmentManager, DialogBanListFragment.TAG)
     }
 
     private fun executeIfResultOk(result: ActivityResult, onResult: (intent: Intent?) -> Unit) {
