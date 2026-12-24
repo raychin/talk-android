@@ -254,7 +254,9 @@ class ConversationInfoActivity : BaseActivity() {
         themeTextViews()
         themeSwitchPreferences()
 
-        binding.addParticipantsAction.visibility = GONE
+        // 26/12/24 修复：onResume 不能无条件隐藏；按当前会话与权限重新同步可见性，
+        // 避免从联系人页返回后 LiveData 不重发导致“添加参与者”永久消失。
+        updateParticipantManagementActionsVisibility()
 
         binding.progressBar.let { viewThemeUtils.platform.colorCircularProgressBar(it, ColorRole.PRIMARY) }
     }
@@ -1083,6 +1085,7 @@ class ConversationInfoActivity : BaseActivity() {
     @Suppress("LongMethod")
     private fun handleConversation() {
         val conversationCopy = conversation ?: return
+        updateParticipantManagementActionsVisibility()
         setUpNotificationSettings(databaseStorageModule!!)
 
         if (hasSpreedFeatureCapability(spreedCapabilities, SpreedFeatures.RICH_OBJECT_LIST_MEDIA) &&
@@ -1104,15 +1107,11 @@ class ConversationInfoActivity : BaseActivity() {
         if (conversation!!.type == ConversationEnums.ConversationType.ROOM_TYPE_ONE_TO_ONE_CALL &&
             hasSpreedFeatureCapability(spreedCapabilities, SpreedFeatures.CONVERSATION_CREATION_ALL)
         ) {
-            binding.addParticipantsAction.visibility = GONE
-            binding.startGroupChat.visibility = VISIBLE
             showDeleteAllMessagesOption(conversationCopy)
         } else if (ConversationUtils.canModerate(conversationCopy, spreedCapabilities)) {
-            binding.addParticipantsAction.visibility = VISIBLE
             showDeleteAllMessagesOption(conversationCopy)
             showOptionsMenu()
         } else {
-            binding.addParticipantsAction.visibility = GONE
             if (ConversationUtils.isNoteToSelfConversation(conversation)) {
                 binding.notificationSettingsView.notificationSettings.visibility = VISIBLE
             } else {
@@ -1294,6 +1293,22 @@ class ConversationInfoActivity : BaseActivity() {
                 binding.notificationSettingsView.notificationSettings.visibility = VISIBLE
             }
         }
+    }
+
+    private fun updateParticipantManagementActionsVisibility() {
+        val currentConversation = conversation ?: return
+        if (!::spreedCapabilities.isInitialized) {
+            return
+        }
+
+        val canStartGroupChat =
+            currentConversation.type == ConversationEnums.ConversationType.ROOM_TYPE_ONE_TO_ONE_CALL &&
+                hasSpreedFeatureCapability(spreedCapabilities, SpreedFeatures.CONVERSATION_CREATION_ALL)
+        val canAddParticipants =
+            !canStartGroupChat && ConversationUtils.canModerate(currentConversation, spreedCapabilities)
+
+        binding.startGroupChat.visibility = if (canStartGroupChat) VISIBLE else GONE
+        binding.addParticipantsAction.visibility = if (canAddParticipants) VISIBLE else GONE
     }
 
     private fun makeConversationReadOnly(roomToken: String, state: Int) {
