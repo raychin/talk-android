@@ -101,6 +101,7 @@ import com.nextcloud.talk.data.user.model.User
 import com.nextcloud.talk.databinding.ActivityConversationsBinding
 import com.nextcloud.talk.events.ConversationsListFetchDataEvent
 import com.nextcloud.talk.events.EventStatus
+import com.nextcloud.talk.events.UserAvatarUpdatedEvent
 import com.nextcloud.talk.invitation.InvitationsActivity
 import com.nextcloud.talk.jobs.AccountRemovalWorker
 import com.nextcloud.talk.jobs.ContactAddressBookWorker.Companion.run
@@ -138,6 +139,7 @@ import com.nextcloud.talk.utils.NotificationUtils
 import com.nextcloud.talk.utils.ParticipantPermissions
 import com.nextcloud.talk.utils.SpreedFeatures
 import com.nextcloud.talk.utils.UserIdUtils
+import com.nextcloud.talk.utils.avatar.UserAvatarVersionStore
 import com.nextcloud.talk.utils.bundle.BundleKeys
 import com.nextcloud.talk.utils.bundle.BundleKeys.ADD_ADDITIONAL_ACCOUNT
 import com.nextcloud.talk.utils.bundle.BundleKeys.KEY_FORWARD_HIDE_SOURCE_ROOM
@@ -315,8 +317,10 @@ class ConversationsListActivity :
 
     // ... ray add code ...
     private var autoRefreshHandler: Handler? = null
+    private var refreshPeerAvatarsOnNextList = false
     private var autoRefreshRunnable: Runnable? = null
     private val AUTO_REFRESH_INTERVAL_MS: Long = 30 * 1000 // 30 秒自动刷新一次
+    private val PEER_AVATAR_REFRESH_TTL_MS: Long = 3 * 60 * 1000 // 单聊对端头像刷新间隔
 
 
     private fun scrollToNextUnreadConversation() {
@@ -394,8 +398,20 @@ class ConversationsListActivity :
         }
     }
 
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    fun onUserAvatarUpdatedEvent(event: UserAvatarUpdatedEvent) {
+        val user = currentUser ?: return
+        if (event.avatarKey == UserAvatarVersionStore.avatarKeyFor(user)) {
+            // 26/12/24 修复：头像更新事件到达时，立即用新版本 URL 刷新主界面头像入口。
+            loadUserAvatar(binding.switchAccountButton)
+            chooseAccountItem?.let { loadUserAvatar(it) }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        // 26/12/24 修复：回到主界面时刷新一轮单聊对端头像版本，行内头像与单聊顶部使用同一新 URL。
+        refreshPeerAvatarsOnNextList = true
         if (adapter == null) {
             adapter = FlexibleAdapter(conversationItems, this, true)
             addEmptyItemForEdgeToEdgeIfNecessary()
@@ -429,6 +445,7 @@ class ConversationsListActivity :
             credentials = ApiUtils.getCredentials(currentUser!!.username, currentUser!!.token)
 
             loadUserAvatar(binding.switchAccountButton)
+            chooseAccountItem?.let { loadUserAvatar(it) }
             viewThemeUtils.material.colorMaterialTextButton(binding.switchAccountButton)
             viewThemeUtils.material.themeCardView(binding.conversationListHintInclude.hintLayoutCardview)
             viewThemeUtils.material.themeCardView(
@@ -670,6 +687,28 @@ class ConversationsListActivity :
     }
 
     private fun setConversationList(list: List<ConversationModel>) {
+        val forcePeerAvatarRefresh = refreshPeerAvatarsOnNextList
+        refreshPeerAvatarsOnNextList = false
+        list.asSequence()
+            .filter {
+                it.type == ConversationEnums.ConversationType.ROOM_TYPE_ONE_TO_ONE_CALL &&
+                    it.name.isNotBlank()
+            }
+            .map { it.name }
+            .distinct()
+            .forEach { avatarId ->
+                if (forcePeerAvatarRefresh) {
+                    UserAvatarVersionStore.bump(context, currentUser?.baseUrl, avatarId)
+                } else {
+                    UserAvatarVersionStore.refreshIfStale(
+                        context,
+                        currentUser?.baseUrl,
+                        avatarId,
+                        PEER_AVATAR_REFRESH_TTL_MS
+                    )
+                }
+            }
+
         // Update Conversations
         conversationItems.clear()
         conversationItemsWithHeader.clear()
@@ -858,7 +897,8 @@ class ConversationsListActivity :
                     .addHeader("Authorization", credentials!!)
                     .placeholder(R.drawable.ic_user)
                     .transformations(CircleCropTransformation())
-                    .crossfade(true)
+                    // 自定义 Target 的 crossfade 会从 placeholder 开始，刷新时同样会闪默认头像。
+                    .crossfade(false)
                     .target(target)
                     .build()
             )
@@ -870,13 +910,16 @@ class ConversationsListActivity :
 
     private fun showChooseAccountDialog() {
         val brandedClient = getResources().getBoolean(R.bool.is_branded_client)
+        // 仅给本次弹框一个临时缓存 key；不能 bump 全局版本，否则首页右上角头像会被默认占位图刷新而闪烁。
+        val dialogAvatarNonce = System.nanoTime()
         binding.genericComposeView.apply {
             val shouldDismiss = mutableStateOf(false)
             setContent {
                 ChooseAccountDialogCompose().GetChooseAccountDialog(
                     shouldDismiss,
                     this@ConversationsListActivity,
-                    appPreferences.isShowEcosystem && !brandedClient
+                    appPreferences.isShowEcosystem && !brandedClient,
+                    dialogAvatarNonce
                 )
             }
         }
@@ -885,7 +928,10 @@ class ConversationsListActivity :
     private fun loadUserAvatar(button: MaterialButton) {
         val target = object : Target {
             override fun onStart(placeholder: Drawable?) {
-                button.icon = placeholder
+                // 刷新时保留当前头像，直到新头像加载完成再原子替换，避免闪默认图标。
+                if (button.icon == null) {
+                    button.icon = placeholder
+                }
             }
 
             override fun onSuccess(result: Drawable) {
@@ -899,7 +945,9 @@ class ConversationsListActivity :
     private fun loadUserAvatar(menuItem: MenuItem) {
         val target = object : Target {
             override fun onStart(placeholder: Drawable?) {
-                menuItem.icon = placeholder
+                if (menuItem.icon == null) {
+                    menuItem.icon = placeholder
+                }
             }
 
             override fun onSuccess(result: Drawable) {

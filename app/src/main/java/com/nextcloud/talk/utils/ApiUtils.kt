@@ -18,6 +18,7 @@ import com.nextcloud.talk.data.user.model.User
 import com.nextcloud.talk.models.RetrofitBucket
 import com.nextcloud.talk.models.json.capabilities.SpreedCapability
 import com.nextcloud.talk.utils.CapabilitiesUtil.hasSpreedFeatureCapability
+import com.nextcloud.talk.utils.avatar.UserAvatarVersionStore
 import okhttp3.Credentials.basic
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -339,13 +340,18 @@ object ApiUtils {
     @JvmStatic
     fun getUrlForAvatar(baseUrl: String?, name: String?, requestBigSize: Boolean): String {
         val avatarSize = if (requestBigSize) AVATAR_SIZE_BIG else AVATAR_SIZE_SMALL
-        return baseUrl + "/index.php/avatar/" + Uri.encode(name) + "/" + avatarSize
+        val url = baseUrl + "/index.php/avatar/" + Uri.encode(name) + "/" + avatarSize
+        val revision = UserAvatarVersionStore.getRevision(baseUrl, name)
+        // 26/12/24 修复：头像更新后必须改变 URL，否则 Coil 会继续命中旧的用户头像缓存。
+        return if (revision > 0L) "$url.png?v=$revision" else url
     }
 
     @JvmStatic
     fun getUrlForAvatarDarkTheme(baseUrl: String?, name: String?, requestBigSize: Boolean): String {
         val avatarSize = if (requestBigSize) AVATAR_SIZE_BIG else AVATAR_SIZE_SMALL
-        return baseUrl + "/index.php/avatar/" + Uri.encode(name) + "/" + avatarSize + "/dark"
+        val url = baseUrl + "/index.php/avatar/" + Uri.encode(name) + "/" + avatarSize + "/dark"
+        val revision = UserAvatarVersionStore.getRevision(baseUrl, name)
+        return if (revision > 0L) "$url?v=$revision" else url
     }
 
     @JvmStatic

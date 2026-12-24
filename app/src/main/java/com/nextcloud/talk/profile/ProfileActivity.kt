@@ -59,6 +59,7 @@ import com.nextcloud.talk.utils.Mimetype.IMAGE_PREFIX_GENERIC
 import com.nextcloud.talk.utils.PickImage
 import com.nextcloud.talk.utils.PickImage.Companion.REQUEST_PERMISSION_CAMERA
 import com.nextcloud.talk.utils.SpreedFeatures
+import com.nextcloud.talk.utils.avatar.UserAvatarVersionStore
 import io.reactivex.Observer
 import io.reactivex.android.schedulers.AndroidSchedulers
 import io.reactivex.disposables.Disposable
@@ -173,11 +174,7 @@ class ProfileActivity : BaseActivity() {
                     }
 
                     override fun onNext(genericOverall: GenericOverall) {
-                        DisplayUtils.loadAvatarImage(
-                            currentUser,
-                            binding.avatarImage,
-                            true
-                        )
+                        refreshAvatarAfterLocalChange()
                     }
 
                     override fun onError(e: Throwable) {
@@ -590,6 +587,8 @@ class ProfileActivity : BaseActivity() {
                             Log.d(TAG, "Successfully saved: " + item.text + " as " + item.field)
                             if (item.field == Field.DISPLAYNAME) {
                                 binding?.userinfoFullName?.text = item.text
+                                // 自动生成的头像依赖显示名，名字保存成功后也要让旧的头像缓存失效。
+                                refreshAvatarAfterLocalChange()
                             }
                         }
 
@@ -720,7 +719,7 @@ class ProfileActivity : BaseActivity() {
                 }
 
                 override fun onNext(genericOverall: GenericOverall) {
-                    DisplayUtils.loadAvatarImage(currentUser, binding?.avatarImage, true)
+                    refreshAvatarAfterLocalChange()
                 }
 
                 override fun onError(e: Throwable) {
@@ -737,6 +736,16 @@ class ProfileActivity : BaseActivity() {
                     // unused atm
                 }
             })
+    }
+
+    private fun refreshAvatarAfterLocalChange() {
+        val user = currentUser ?: return
+        UserAvatarVersionStore.bump(
+            context,
+            user.baseUrl,
+            UserAvatarVersionStore.avatarIdFor(user)
+        )
+        DisplayUtils.loadAvatarImage(user, binding?.avatarImage, true)
     }
 
     fun saveScope(item: UserInfoDetailsItem, userInfo: UserProfileData?) {

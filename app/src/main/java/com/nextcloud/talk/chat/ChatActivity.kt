@@ -218,6 +218,7 @@ import com.nextcloud.talk.utils.NotificationUtils
 import com.nextcloud.talk.utils.ParticipantPermissions
 import com.nextcloud.talk.utils.SpreedFeatures
 import com.nextcloud.talk.utils.VibrationUtils
+import com.nextcloud.talk.utils.avatar.UserAvatarVersionStore
 import com.nextcloud.talk.utils.bundle.BundleKeys
 import com.nextcloud.talk.utils.bundle.BundleKeys.KEY_CALL_VOICE_ONLY
 import com.nextcloud.talk.utils.bundle.BundleKeys.KEY_CONVERSATION_NAME
@@ -418,6 +419,7 @@ class ChatActivity :
     private var roomPassword: String = ""
     var credentials: String? = null
     var currentConversation: ConversationModel? = null
+    private var peerAvatarRefreshPending = false
     var adapter: TalkMessagesListAdapter<ChatMessage>? = null
     private var lastMessageClickTime = 0L
     private var lastMessageId = ""
@@ -1846,6 +1848,8 @@ class ChatActivity :
 
         logConversationInfos("onResume")
 
+        // 26/12/24 修复：每次回到单聊时刷新对端头像的版本，避免顶部始终命中旧缓存，而主界面使用另一份缓存。
+        peerAvatarRefreshPending = true
         pullChatMessagesPending = false
 
         webSocketInstance?.getSignalingMessageReceiver()?.addListener(localParticipantMessageListener)
@@ -2251,14 +2255,26 @@ class ChatActivity :
         }
 
         if (isOneToOneConversation()) {
-            var url = ApiUtils.getUrlForAvatar(
-                conversationUser!!.baseUrl!!,
-                currentConversation!!.name,
-                true
-            )
-
-            if (DisplayUtils.isDarkModeOn(supportActionBar?.themedContext!!)) {
-                url = "$url/dark"
+            if (peerAvatarRefreshPending) {
+                UserAvatarVersionStore.bump(
+                    context,
+                    conversationUser.baseUrl,
+                    currentConversation?.name
+                )
+                peerAvatarRefreshPending = false
+            }
+            val url = if (DisplayUtils.isDarkModeOn(supportActionBar?.themedContext!!)) {
+                ApiUtils.getUrlForAvatarDarkTheme(
+                    conversationUser!!.baseUrl!!,
+                    currentConversation!!.name,
+                    true
+                )
+            } else {
+                ApiUtils.getUrlForAvatar(
+                    conversationUser!!.baseUrl!!,
+                    currentConversation!!.name,
+                    true
+                )
             }
 
             val target = object : Target {
@@ -2309,8 +2325,9 @@ class ChatActivity :
                         .transformations(CircleCropTransformation())
                         .crossfade(true)
                         .target(target)
-                        .memoryCachePolicy(CachePolicy.DISABLED)
-                        .diskCachePolicy(CachePolicy.DISABLED)
+                        // 26/12/24 修复：与主界面的用户头像统一读缓存；每次进入单聊前通过版本号换新 URL。
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
                         .build()
                 )
             }

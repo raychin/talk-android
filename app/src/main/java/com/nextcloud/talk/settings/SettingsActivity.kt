@@ -74,6 +74,7 @@ import com.nextcloud.talk.models.json.userprofile.UserProfileOverall
 import com.nextcloud.talk.profile.ProfileActivity
 import com.nextcloud.talk.ui.dialog.SetPhoneNumberDialogFragment
 import com.nextcloud.talk.users.UserManager
+import com.nextcloud.talk.events.UserAvatarUpdatedEvent
 import com.nextcloud.talk.utils.ApiUtils
 import com.nextcloud.talk.utils.CapabilitiesUtil
 import com.nextcloud.talk.utils.ClosedInterfaceImpl
@@ -85,6 +86,7 @@ import com.nextcloud.talk.utils.NotificationUtils.getCallRingtoneUri
 import com.nextcloud.talk.utils.NotificationUtils.getMessageRingtoneUri
 import com.nextcloud.talk.utils.SecurityUtils
 import com.nextcloud.talk.utils.SpreedFeatures
+import com.nextcloud.talk.utils.avatar.UserAvatarVersionStore
 import com.nextcloud.talk.utils.bundle.BundleKeys.KEY_SCROLL_TO_NOTIFICATION_CATEGORY
 import com.nextcloud.talk.utils.permissions.PlatformPermissionUtil
 import com.nextcloud.talk.utils.power.PowerManagerUtils
@@ -203,6 +205,15 @@ class SettingsActivity :
         val extras: Bundle? = intent.extras
         openedByNotificationWarning = extras?.getBoolean(KEY_SCROLL_TO_NOTIFICATION_CATEGORY) ?: false
         openedByKeepAlive = extras?.getBoolean("scroll_to_keep_alive", false) ?: false
+    }
+
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    fun onUserAvatarUpdatedEvent(event: UserAvatarUpdatedEvent) {
+        val user = currentUser ?: return
+        if (event.avatarKey == UserAvatarVersionStore.avatarKeyFor(user)) {
+            // 26/12/24 修复：头像上传/删除/改名后使用新版本 URL 重新加载设置页头像。
+            DisplayUtils.loadAvatarImage(user, binding.avatarImage, false)
+        }
     }
 
     override fun onResume() {

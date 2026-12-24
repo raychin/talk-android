@@ -67,6 +67,8 @@ import androidx.core.net.toUri
 import androidx.fragment.app.FragmentActivity
 import autodagger.AutoInjector
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.transform.CircleCropTransformation
 import com.nextcloud.android.common.core.utils.ecosystem.EcosystemApp
 import com.nextcloud.android.common.core.utils.ecosystem.EcosystemManager
 import com.nextcloud.android.common.core.utils.ecosystem.LinkHelper
@@ -76,7 +78,6 @@ import com.nextcloud.talk.account.data.model.AccountItem
 import com.nextcloud.talk.application.NextcloudTalkApplication
 import com.nextcloud.talk.chooseaccount.StatusUiState
 import com.nextcloud.talk.chooseaccount.StatusViewModel
-import com.nextcloud.talk.contacts.loadImage
 import com.nextcloud.talk.conversationlist.ConversationsListActivity
 import com.nextcloud.talk.data.network.NetworkMonitor
 import com.nextcloud.talk.data.user.model.User
@@ -127,7 +128,12 @@ class ChooseAccountDialogCompose {
 
     @Composable
     @Suppress("LongMethod")
-    fun GetChooseAccountDialog(shouldDismiss: MutableState<Boolean>, activity: Activity, showEcosystem: Boolean) {
+    fun GetChooseAccountDialog(
+        shouldDismiss: MutableState<Boolean>,
+        activity: Activity,
+        showEcosystem: Boolean,
+        avatarRefreshNonce: Long
+    ) {
         if (shouldDismiss.value) return
         val colorScheme = viewThemeUtils.getColorScheme(activity)
         val status = remember { mutableStateOf<Status?>(null) }
@@ -194,11 +200,12 @@ class ChooseAccountDialogCompose {
                     openEcosystemMore(activity)
                 },
                 accountRowContent = { user ->
-                    AccountRow(user, activity) { shouldDismiss.value = true }
+                    AccountRow(user, activity, avatarRefreshNonce) { shouldDismiss.value = true }
                 },
                 statusIndicator = { modifier ->
                     StatusIndicator(modifier = modifier, status = status.value, context = context)
                 },
+                avatarRefreshNonce = avatarRefreshNonce,
                 showEcosystem = showEcosystem,
                 context = context
             )
@@ -271,7 +278,12 @@ class ChooseAccountDialogCompose {
     }
 
     @Composable
-    private fun AccountRow(userItem: AccountItem, activity: Activity, onSelected: () -> Unit) {
+    private fun AccountRow(
+        userItem: AccountItem,
+        activity: Activity,
+        avatarRefreshNonce: Long,
+        onSelected: () -> Unit
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -288,11 +300,7 @@ class ChooseAccountDialogCompose {
                 .padding(8.dp)
         ) {
             AsyncImage(
-                model = ApiUtils.getUrlForAvatar(
-                    userItem.user.baseUrl,
-                    userItem.user.userId,
-                    true
-                ),
+                model = rememberUserAvatarRequest(userItem.user, userItem.user.userId, avatarRefreshNonce),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -382,6 +390,7 @@ private fun ChooseAccountDialogContent(
     onEcosystemMoreClick: () -> Unit,
     accountRowContent: @Composable (AccountItem) -> Unit,
     statusIndicator: @Composable (Modifier) -> Unit,
+    avatarRefreshNonce: Long,
     showEcosystem: Boolean = true,
     context: Context
 ) {
@@ -397,7 +406,7 @@ private fun ChooseAccountDialogContent(
                     onCurrentUserClick = onCurrentUserClick,
                     colorScheme = colorScheme,
                     statusIndicator = statusIndicator,
-                    context = context
+                    avatarRefreshNonce = avatarRefreshNonce
                 )
                 if (isStatusAvailable) {
                     StatusActionButtons(
@@ -451,7 +460,7 @@ private fun CurrentUserSection(
     onCurrentUserClick: () -> Unit,
     colorScheme: ColorScheme,
     statusIndicator: @Composable (Modifier) -> Unit,
-    context: Context
+    avatarRefreshNonce: Long
 ) {
     Row(
         modifier = Modifier
@@ -460,14 +469,8 @@ private fun CurrentUserSection(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box {
-            val avatarUrl = ApiUtils.getUrlForAvatar(currentUser.baseUrl, currentUser.userId, true)
-            val request = loadImage(
-                avatarUrl,
-                context,
-                R.drawable.account_circle_96dp
-            )
             AsyncImage(
-                model = request,
+                model = rememberUserAvatarRequest(currentUser, currentUser.userId, avatarRefreshNonce),
                 contentDescription = stringResource(R.string.user_avatar),
                 modifier = Modifier.size(48.dp)
             )
@@ -509,6 +512,32 @@ private fun CurrentUserSection(
             modifier = Modifier.size(32.dp),
             tint = colorScheme.primary
         )
+    }
+}
+
+@Composable
+private fun rememberUserAvatarRequest(user: User, avatarId: String?, refreshNonce: Long? = null): ImageRequest {
+    val context = LocalContext.current
+    val baseAvatarUrl = ApiUtils.getUrlForAvatar(user.baseUrl, avatarId, true)
+    val avatarUrl = if (refreshNonce == null) {
+        baseAvatarUrl
+    } else {
+        val separator = if (baseAvatarUrl.contains('?')) '&' else '?'
+        "${baseAvatarUrl}${separator}_avatarRefresh=$refreshNonce"
+    }
+    val credentials = ApiUtils.getCredentials(user.username, user.token)
+    return remember(avatarUrl, credentials) {
+        ImageRequest.Builder(context)
+            .data(avatarUrl)
+            .transformations(CircleCropTransformation())
+            .error(R.drawable.account_circle_96dp)
+            .placeholder(R.drawable.account_circle_96dp)
+            .apply {
+                if (credentials != null) {
+                    addHeader("Authorization", credentials)
+                }
+            }
+            .build()
     }
 }
 
@@ -707,6 +736,7 @@ private fun ChooseAccountDialogContentPreview() {
             onEcosystemMoreClick = {},
             accountRowContent = {},
             statusIndicator = { modifier -> SampleStatusIndicator(modifier) },
+            avatarRefreshNonce = 0L,
             context = context
         )
     }

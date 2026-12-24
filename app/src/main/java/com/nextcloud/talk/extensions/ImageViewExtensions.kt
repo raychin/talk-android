@@ -432,7 +432,8 @@ fun ImageView.loadGuestAvatar(baseUrl: String, name: String, big: Boolean): io.r
 }
 
 fun generateImageUrl(url: String): String {
-    if (url.endsWith(".png") || url.endsWith(".jpg") || url.endsWith(".jpeg")) {
+    val path = url.substringBefore('?').substringBefore('#')
+    if (path.endsWith(".png") || path.endsWith(".jpg") || path.endsWith(".jpeg")) {
         return url
     }
     return "${url}.png"
