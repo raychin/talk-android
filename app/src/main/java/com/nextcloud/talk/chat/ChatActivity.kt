@@ -383,9 +383,22 @@ class ChatActivity :
 
     private val startPickCameraIntentForResult = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
-    ) {
-        executeIfResultOk(it) { intent ->
-            onPickCameraResult(intent)
+    ) { result ->
+        // 26/12/23 修复：视频输出 URI 只对本次拍摄有效，返回后立即消费/清理，避免取消后残留到下一次拍照结果。
+        val pendingVideoUri = videoURI
+        videoURI = null
+
+        if (result.resultCode == RESULT_OK) {
+            onPickCameraResult(result.data, pendingVideoUri)
+        } else {
+            if (pendingVideoUri != null) {
+                try {
+                    contentResolver.delete(pendingVideoUri, null, null)
+                } catch (e: RuntimeException) {
+                    Log.w(TAG, "unable to delete cancelled video output", e)
+                }
+            }
+            Log.e(TAG, "resultCode for received intent was != ok")
         }
     }
 
@@ -531,6 +544,9 @@ class ChatActivity :
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NextcloudTalkApplication.sharedApplication!!.componentApplication.inject(this)
+
+        // 26/12/23 修复：打开系统相机期间 Activity 可能被回收，恢复待消费的视频输出 URI，避免返回后丢失。
+        videoURI = savedInstanceState?.getString(STATE_PENDING_VIDEO_URI)?.toUri()
 
         binding = ActivityChatBinding.inflate(layoutInflater)
         setupActionBar()
@@ -744,6 +760,7 @@ class ChatActivity :
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        videoURI?.let { outState.putString(STATE_PENDING_VIDEO_URI, it.toString()) }
         chatViewModel.handleOrientationChange()
         super.onSaveInstanceState(outState)
     }
@@ -2809,41 +2826,57 @@ class ChatActivity :
     }
 
     @Throws(IllegalStateException::class)
-    private fun onPickCameraResult(intent: Intent?) {
+    private fun onPickCameraResult(intent: Intent?, pendingVideoUri: Uri?) {
         try {
             filesToUpload.clear()
 
-            if (intent != null && intent.data != null) {
-                run {
-                    intent.data.let {
-                        filesToUpload.add(intent.data.toString())
+            if (pendingVideoUri != null) {
+                // 26/12/23 修复：EXTRA_OUTPUT 指定的 videoURI 才是本次录制目标，优先于相机返回的 intent.data。
+                if (hasReadableMedia(pendingVideoUri)) {
+                    filesToUpload.add(pendingVideoUri.toString())
+                } else {
+                    // 有的相机忽略 EXTRA_OUTPUT，只在 data 中返回可读的视频；缩略图（image/*）不能被当作视频上传。
+                    val fallbackUri = intent?.data
+                    val fallbackMimeType = fallbackUri?.let { contentResolver.getType(it) }
+                    if (fallbackUri != null &&
+                        fallbackMimeType?.startsWith("video/") == true &&
+                        hasReadableMedia(fallbackUri)
+                    ) {
+                        Log.w(TAG, "video output URI is empty, use camera-returned video URI")
+                        filesToUpload.add(fallbackUri.toString())
+                    } else {
+                        Log.e(
+                            TAG,
+                            "video capture output is missing or empty, outputType=$fallbackMimeType"
+                        )
                     }
                 }
-                require(filesToUpload.isNotEmpty())
-            } else if (videoURI != null) {
-                filesToUpload.add(videoURI.toString())
-                videoURI = null
-            } else {
-                error("Failed to get data from intent and uri")
-            }
-
-            if (permissionUtil.isFilesPermissionGranted()) {
-                val filenamesWithLineBreaks = StringBuilder("\n")
-
-                for (file in filesToUpload) {
-                    val filename = FileUtils.getFileName(file.toUri(), context)
-                    filenamesWithLineBreaks.append(filename).append("\n")
+            } else if (intent?.data != null) {
+                // TakePhotoActivity 返回的是 App 自己 cache 中的 file:// URI，不依赖外部存储权限。
+                if (hasReadableMedia(intent.data!!)) {
+                    filesToUpload.add(intent.data.toString())
+                } else {
+                    Log.e(TAG, "camera photo output is missing or empty")
                 }
-
-                val newFragment = FileAttachmentPreviewFragment.newInstance(
-                    filenamesWithLineBreaks.toString(),
-                    filesToUpload
-                )
-                newFragment.setListener { files, caption -> uploadFiles(files, caption) }
-                newFragment.show(supportFragmentManager, FileAttachmentPreviewFragment.TAG)
-            } else {
-                UploadAndShareFilesWorker.requestStoragePermission(this)
             }
+
+            check(filesToUpload.isNotEmpty()) { "Failed to get non-empty media from camera result and uri" }
+
+            // 26/12/23 修复：拍照/录影的输出都在本 App 的私有缓存里，不需要 READ_MEDIA_* / READ_EXTERNAL_STORAGE。
+            // 这些权限与拍摄输出无关，原本的权限门禁会阻止已拍好的媒体进入预览和上传。
+            val filenamesWithLineBreaks = StringBuilder("\n")
+
+            for (file in filesToUpload) {
+                val filename = FileUtils.getFileName(file.toUri(), context)
+                filenamesWithLineBreaks.append(filename).append("\n")
+            }
+
+            val newFragment = FileAttachmentPreviewFragment.newInstance(
+                filenamesWithLineBreaks.toString(),
+                filesToUpload
+            )
+            newFragment.setListener { files, caption -> uploadFiles(files, caption) }
+            newFragment.show(supportFragmentManager, FileAttachmentPreviewFragment.TAG)
         } catch (e: IllegalStateException) {
             Snackbar.make(
                 binding.root,
@@ -2863,6 +2896,18 @@ class ChatActivity :
             }
             Log.e(javaClass.simpleName, "Something went wrong when trying to upload file", e)
         }
+    }
+
+    private fun hasReadableMedia(uri: Uri): Boolean = try {
+        contentResolver.openInputStream(uri)?.use { input ->
+            input.read() != -1
+        } ?: false
+    } catch (e: IOException) {
+        Log.w(TAG, "unable to read camera output URI", e)
+        false
+    } catch (e: SecurityException) {
+        Log.w(TAG, "no permission to read camera output URI", e)
+        false
     }
 
     private fun executeIfResultOk(result: ActivityResult, onResult: (intent: Intent?) -> Unit) {
@@ -5577,32 +5622,48 @@ class ChatActivity :
     fun sendVideoFromCamIntent() {
         if (!permissionUtil.isCameraPermissionGranted()) {
             requestCameraPermissions()
-        } else {
-            Intent(MediaStore.ACTION_VIDEO_CAPTURE).also { takeVideoIntent ->
-                takeVideoIntent.resolveActivity(packageManager)?.also {
-                    val videoFile: File? = try {
-                        val outputDir = context.cacheDir
-                        val dateFormat = SimpleDateFormat(FILE_DATE_PATTERN, Locale.ROOT)
-                        val date = dateFormat.format(Date())
-                        val videoName = String.format(
-                            context.resources.getString(R.string.nc_video_filename),
-                            date
-                        )
-                        File("$outputDir/$videoName$VIDEO_SUFFIX")
-                    } catch (e: IOException) {
-                        Snackbar.make(binding.root, R.string.nc_common_error_sorry, Snackbar.LENGTH_LONG).show()
-                        Log.e(TAG, "error while creating video file", e)
-                        null
-                    }
+            return
+        }
 
-                    videoFile?.also {
-                        videoURI = FileProvider.getUriForFile(context, context.packageName, it)
-                        takeVideoIntent.putExtra(MediaStore.EXTRA_OUTPUT, videoURI)
-                        startPickCameraIntentForResult.launch(takeVideoIntent)
-                    }
+        val takeVideoIntent = Intent(MediaStore.ACTION_VIDEO_CAPTURE)
+        val cameraResolveInfo = takeVideoIntent.resolveActivity(packageManager)
+        if (cameraResolveInfo == null) {
+            Log.e(TAG, "no activity found for ACTION_VIDEO_CAPTURE")
+            Snackbar.make(binding.root, R.string.nc_common_error_sorry, Snackbar.LENGTH_LONG).show()
+            return
+        }
+
+        val videoFile = try {
+            val outputDir = context.cacheDir
+            val dateFormat = SimpleDateFormat(FILE_DATE_PATTERN, Locale.ROOT)
+            val date = dateFormat.format(Date())
+            val videoName = String.format(context.resources.getString(R.string.nc_video_filename), date)
+            File(outputDir, "$videoName$VIDEO_SUFFIX").also {
+                if (!it.exists() && !it.createNewFile()) {
+                    throw IOException("unable to create video output file: ${it.name}")
                 }
             }
+        } catch (e: IOException) {
+            Snackbar.make(binding.root, R.string.nc_common_error_sorry, Snackbar.LENGTH_LONG).show()
+            Log.e(TAG, "error while creating video file", e)
+            return
         }
+
+        val outputUri = FileProvider.getUriForFile(context, context.packageName, videoFile)
+        takeVideoIntent.putExtra(MediaStore.EXTRA_OUTPUT, outputUri)
+        // 26/12/23 修复：EXTRA_OUTPUT 的 content URI 不会自动授权给外部相机；缺写权限会导致录完但目标文件为空。
+        takeVideoIntent.clipData = ClipData.newRawUri("video", outputUri)
+        takeVideoIntent.addFlags(
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION
+        )
+
+        videoURI = outputUri
+        Log.d(
+            TAG,
+            "launch video capture: camera=${cameraResolveInfo.packageName}, " +
+                "output=${videoFile.name}, initialSize=${videoFile.length()}"
+        )
+        startPickCameraIntentForResult.launch(takeVideoIntent)
     }
 
     fun createPoll() {
@@ -5758,6 +5819,7 @@ class ChatActivity :
         private const val REQUEST_CAMERA_PERMISSION = 223
         private const val FILE_DATE_PATTERN = "yyyy-MM-dd HH-mm-ss"
         private const val VIDEO_SUFFIX = ".mp4"
+        private const val STATE_PENDING_VIDEO_URI = "STATE_PENDING_VIDEO_URI"
         private const val FULLY_OPAQUE_INT: Int = 255
         private const val SEMI_TRANSPARENT_INT: Int = 99
         private const val VOICE_MESSAGE_SEEKBAR_BASE = 1000
