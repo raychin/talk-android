@@ -233,6 +233,7 @@ class NextcloudTalkApplication :
         EmojiManager.install(GoogleEmojiProvider())
 
         NotificationUtils.registerNotificationChannels(applicationContext, appPreferences)
+        NotificationUtils.cancelLegacyUploadSummary(applicationContext)
 
         // 初始化全局 OTA 升级管理器
         initOtaUpgradeManager()

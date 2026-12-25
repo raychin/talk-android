@@ -52,8 +52,7 @@ object NotificationUtils {
     const val KEY_DIRECT_REPLY = "key_direct_reply"
 
     // notification group keys
-    const val KEY_UPLOAD_GROUP = "com.nextcloud.talk.utils.KEY_UPLOAD_GROUP"
-    const val GROUP_SUMMARY_NOTIFICATION_ID = -1
+    private const val GROUP_SUMMARY_NOTIFICATION_ID = -1
 
     private fun createNotificationChannel(
         context: Context,
@@ -148,6 +147,15 @@ object NotificationUtils {
         createCallsNotificationChannel(context, appPreferences)
         createMessagesNotificationChannel(context, appPreferences)
         createUploadsNotificationChannel(context)
+    }
+
+    /**
+     * Earlier upload code created a shared group summary notification. Uploads now own only
+     * their dedicated notification ids, so remove the legacy summary once at process start.
+     */
+    fun cancelLegacyUploadSummary(context: Context) {
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.cancel(GROUP_SUMMARY_NOTIFICATION_ID)
     }
 
     /**

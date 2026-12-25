@@ -10,41 +10,40 @@ package com.nextcloud.talk.jobs
 import android.Manifest
 import android.app.Activity
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
+import android.content.pm.ServiceInfo
 import android.os.Build
-import android.os.Bundle
-import android.os.SystemClock
 import android.util.Log
-import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequest
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import autodagger.AutoInjector
-import com.nextcloud.talk.R
-import com.nextcloud.talk.activities.MainActivity
 import com.nextcloud.talk.api.NcApi
 import com.nextcloud.talk.application.NextcloudTalkApplication
 import com.nextcloud.talk.data.user.model.User
 import com.nextcloud.talk.upload.chunked.ChunkedFileUploader
 import com.nextcloud.talk.upload.chunked.OnDataTransferProgressListener
 import com.nextcloud.talk.upload.normal.FileUploader
+import com.nextcloud.talk.upload.progress.UploadNotificationIdProvider
+import com.nextcloud.talk.upload.progress.UploadNotificationRenderer
+import com.nextcloud.talk.upload.progress.UploadPhase
+import com.nextcloud.talk.upload.progress.UploadTaskProgressSource
+import com.nextcloud.talk.upload.progress.UploadTaskSnapshot
 import com.nextcloud.talk.users.UserManager
+import com.nextcloud.talk.utils.ApiUtils
 import com.nextcloud.talk.utils.CapabilitiesUtil
 import com.nextcloud.talk.utils.FileUtils
-import com.nextcloud.talk.utils.NotificationUtils
 import com.nextcloud.talk.utils.RemoteFileUtils
-import com.nextcloud.talk.utils.bundle.BundleKeys.KEY_INTERNAL_USER_ID
-import com.nextcloud.talk.utils.bundle.BundleKeys.KEY_ROOM_TOKEN
 import com.nextcloud.talk.utils.database.user.CurrentUserProviderOld
+import com.nextcloud.talk.utils.message.SendMessageUtils
 import com.nextcloud.talk.utils.permissions.PlatformPermissionUtil
 import com.nextcloud.talk.utils.preferences.AppPreferences
+import io.reactivex.schedulers.Schedulers
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import java.io.File
@@ -54,7 +53,6 @@ import javax.inject.Inject
 class UploadAndShareFilesWorker(val context: Context, workerParameters: WorkerParameters) :
     Worker(context, workerParameters),
     OnDataTransferProgressListener {
-
     @Inject
     lateinit var ncApi: NcApi
 
@@ -73,24 +71,39 @@ class UploadAndShareFilesWorker(val context: Context, workerParameters: WorkerPa
     @Inject
     lateinit var platformPermissionUtil: PlatformPermissionUtil
 
-    lateinit var fileName: String
-
-    private var mNotifyManager: NotificationManager? = null
-    private var mBuilder: NotificationCompat.Builder? = null
-    private var notificationId: Int = 0
+    var fileName: String = ""
 
     lateinit var roomToken: String
     lateinit var conversationName: String
     lateinit var currentUser: User
+
+    private var referenceId: String = ""
+    private var notificationId: Int = 0
+    private var notificationManager: NotificationManager? = null
+    private var notificationRenderer: UploadNotificationRenderer? = null
     private var isChunkedUploading = false
     private var file: File? = null
     private var chunkedFileUploader: ChunkedFileUploader? = null
+    private var totalBytes: Long = 0
+    private var currentPhase: UploadPhase = UploadPhase.QUEUED
+    private var lastReportedProgress: Int = -1
+    private var lastUploadedBytes: Long = 0
+    private val stateLock = Any()
 
-    @Suppress("Detekt.TooGenericExceptionCaught")
+    @Volatile
+    private var cancelRequested: Boolean = false
+
+    @Volatile
+    private var terminalHandled: Boolean = false
+
+    @Suppress("Detekt.LongMethod", "Detekt.ReturnCount", "Detekt.TooGenericExceptionCaught")
     override fun doWork(): Result {
         NextcloudTalkApplication.sharedApplication!!.componentApplication.inject(this)
 
         return try {
+            referenceId = inputData.getString(REFERENCE_ID)
+                ?.takeIf { it.isNotBlank() }
+                ?: SendMessageUtils().generateReferenceId()
             currentUser = currentUserProvider.currentUser.blockingGet()
             val sourceFile = inputData.getString(DEVICE_SOURCE_FILE)
             roomToken = inputData.getString(ROOM_TOKEN)!!
@@ -105,47 +118,143 @@ class UploadAndShareFilesWorker(val context: Context, workerParameters: WorkerPa
             val sourceFileUri = sourceFile.toUri()
             fileName = FileUtils.getFileName(sourceFileUri, context)
             file = FileUtils.getFileFromUri(context, sourceFileUri)
-            val remotePath = getRemotePath(currentUser)
+            totalBytes = file?.length() ?: 0L
+            isChunkedUploading = totalBytes > CHUNK_UPLOAD_THRESHOLD_SIZE
 
-            initNotificationSetup()
-            file?.let { isChunkedUploading = it.length() > CHUNK_UPLOAD_THRESHOLD_SIZE }
-            val uploadSuccess: Boolean = uploadFile(sourceFileUri, metaData, remotePath)
+            startForegroundUpload()
 
-            if (uploadSuccess) {
-                cancelNotification()
-                return Result.success()
-            } else if (isStopped) {
-                // since work is cancelled the result would be ignored anyways
+            if (isUploadStopped()) {
+                finishCancelled()
                 return Result.failure()
             }
 
-            Log.e(TAG, "Something went wrong when trying to upload file")
-            showFailedToUploadNotification()
-            return Result.failure()
+            currentPhase = UploadPhase.UPLOADING
+            publishPhase(UploadPhase.UPLOADING)
+
+            val remotePath = getRemotePath(currentUser)
+            val uploadSuccess: Boolean = uploadFile(sourceFileUri, metaData, remotePath)
+
+            if (isUploadStopped()) {
+                finishCancelled()
+                return Result.failure()
+            }
+            if (!uploadSuccess) {
+                finishTask(UploadPhase.FAILED, UploadPhase.UPLOADING, UPLOAD_FAILED_CODE)
+                return Result.failure()
+            }
+
+            reportProgress(totalBytes, totalBytes)
+            publishPhase(UploadPhase.UPLOADED)
+            if (isUploadStopped()) {
+                finishCancelled()
+                return Result.failure()
+            }
+            currentPhase = UploadPhase.SHARING
+            publishPhase(UploadPhase.SHARING)
+            if (isUploadStopped()) {
+                finishCancelled()
+                return Result.failure()
+            }
+
+            if (!shareUploadedFile(remotePath, metaData)) {
+                if (isUploadStopped()) {
+                    finishCancelled()
+                } else {
+                    finishTask(UploadPhase.FAILED, UploadPhase.SHARING, SHARE_FAILED_CODE)
+                }
+                return Result.failure()
+            }
+
+            finishTask(UploadPhase.SUCCEEDED)
+            Result.success()
         } catch (e: Exception) {
             Log.e(TAG, "Something went wrong when trying to upload file", e)
-            showFailedToUploadNotification()
-            return Result.failure()
+            if (isUploadStopped()) {
+                finishCancelled()
+            } else {
+                val failedPhase = if (currentPhase == UploadPhase.SHARING) {
+                    UploadPhase.SHARING
+                } else {
+                    UploadPhase.UPLOADING
+                }
+                finishTask(UploadPhase.FAILED, failedPhase, e.javaClass.simpleName)
+            }
+            Result.failure()
         }
     }
 
-    private fun uploadFile(sourceFileUri: Uri, metaData: String?, remotePath: String): Boolean =
+    private fun startForegroundUpload() {
+        notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notificationId = UploadNotificationIdProvider.progressIdFor(referenceId)
+
+        val renderer = UploadNotificationRenderer(
+            context = context,
+            notificationManager = notificationManager!!,
+            notificationId = notificationId,
+            failureNotificationId = UploadNotificationIdProvider.failureIdFor(referenceId),
+            workId = id,
+            referenceId = referenceId,
+            fileName = fileName,
+            conversationName = conversationName,
+            roomToken = roomToken,
+            internalUserId = currentUser.id!!
+        )
+        notificationRenderer = renderer
+
+        val foregroundInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                notificationId,
+                renderer.initialNotification(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            ForegroundInfo(notificationId, renderer.initialNotification())
+        }
+        setForegroundAsync(foregroundInfo).get()
+        UploadTaskProgressSource.publish(buildSnapshot(UploadPhase.QUEUED))
+    }
+
+    private fun uploadFile(sourceFileUri: android.net.Uri, metaData: String?, remotePath: String): Boolean =
         if (file == null) {
             false
         } else if (isChunkedUploading) {
             Log.d(TAG, "starting chunked upload because size is " + file!!.length())
-
-            initNotificationWithPercentage()
+            reportProgress(0, totalBytes)
             val mimeType = context.contentResolver.getType(sourceFileUri)?.toMediaTypeOrNull()
 
             chunkedFileUploader = ChunkedFileUploader(okHttpClient, currentUser, roomToken, metaData, this)
             chunkedFileUploader!!.upload(file!!, mimeType, remotePath)
         } else {
             Log.d(TAG, "starting normal upload (not chunked) of $fileName")
-
             FileUploader(okHttpClient, context, currentUser, roomToken, ncApi, file!!)
                 .upload(sourceFileUri, fileName, remotePath, metaData)
                 .blockingFirst()
+        }
+
+    @Suppress("Detekt.TooGenericExceptionCaught")
+    private fun shareUploadedFile(remotePath: String, metaData: String?): Boolean =
+        try {
+            val credentials = ApiUtils.getCredentials(currentUser.username, currentUser.token)!!
+            val response = ncApi.createRemoteShare(
+                credentials,
+                ApiUtils.getSharingUrl(currentUser.baseUrl!!),
+                remotePath,
+                roomToken,
+                SHARE_TYPE_ROOM,
+                metaData,
+                referenceId
+            )
+                .subscribeOn(Schedulers.io())
+                .blockingFirst()
+            val statusCode = response.ocs?.meta?.statusCode
+            val successful = statusCode == null || statusCode in HTTP_SUCCESS_RANGE
+            if (!successful) {
+                Log.e(TAG, "Sharing uploaded file failed with OCS status $statusCode")
+            }
+            successful
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to share uploaded file", e)
+            false
         }
 
     private fun getRemotePath(currentUser: User): String {
@@ -155,152 +264,104 @@ class UploadAndShareFilesWorker(val context: Context, workerParameters: WorkerPa
         return RemoteFileUtils.getNewPathIfFileExists(ncApi, currentUser, remotePath)
     }
 
-    override fun onTransferProgress(percentage: Int) {
-        val progressUpdateNotification = mBuilder!!
-            .setProgress(HUNDRED_PERCENT, percentage, false)
-            .setContentText(getNotificationContentText(percentage))
-            .build()
-
-        mNotifyManager!!.notify(notificationId, progressUpdateNotification)
+    override fun onTransferProgress(uploadedBytes: Long, totalBytes: Long) {
+        reportProgress(uploadedBytes, totalBytes)
     }
 
-    override fun onStopped() {
-        if (file != null && isChunkedUploading) {
-            chunkedFileUploader?.abortUpload {
-                mNotifyManager?.cancel(notificationId)
+    private fun reportProgress(uploadedBytes: Long, totalBytes: Long) {
+        synchronized(stateLock) {
+            if (isUploadStopped()) return
+
+            val safeTotalBytes = totalBytes.takeIf { it > 0 } ?: this.totalBytes
+            val safeUploadedBytes = if (safeTotalBytes > 0) {
+                uploadedBytes.coerceIn(0L, safeTotalBytes)
+            } else {
+                0L
+            }
+            val percentage = if (safeTotalBytes > 0) {
+                ((safeUploadedBytes * HUNDRED_PERCENT) / safeTotalBytes).toInt().coerceIn(0, HUNDRED_PERCENT)
+            } else {
+                0
+            }
+
+            if (percentage <= lastReportedProgress) return
+
+            lastReportedProgress = percentage
+            lastUploadedBytes = safeUploadedBytes
+            this.totalBytes = safeTotalBytes
+            publishLocked(buildSnapshot(UploadPhase.UPLOADING))
+        }
+    }
+
+    private fun publishPhase(phase: UploadPhase) {
+        synchronized(stateLock) {
+            if (isUploadStopped() || terminalHandled) return
+            publishLocked(buildSnapshot(phase))
+        }
+    }
+
+    private fun publishLocked(snapshot: UploadTaskSnapshot) {
+        UploadTaskProgressSource.publish(snapshot)
+        notificationRenderer?.render(snapshot)
+    }
+
+    private fun finishTask(phase: UploadPhase, failedPhase: UploadPhase? = null, errorCode: String? = null) {
+        synchronized(stateLock) {
+            if (terminalHandled || isUploadStopped()) return
+            terminalHandled = true
+            currentPhase = phase
+            val snapshot = buildSnapshot(phase, failedPhase, errorCode)
+            publishLocked(snapshot)
+            UploadTaskProgressSource.remove(referenceId)
+            UploadNotificationIdProvider.releaseProgressId(referenceId)
+            if (phase != UploadPhase.FAILED) {
+                UploadNotificationIdProvider.releaseFailureId(referenceId)
             }
         }
+    }
+
+    private fun finishCancelled() {
+        val shouldAbortUpload = synchronized(stateLock) {
+            cancelRequested = true
+            if (terminalHandled) return
+            terminalHandled = true
+            currentPhase = UploadPhase.CANCELLED
+            val snapshot = buildSnapshot(UploadPhase.CANCELLED)
+            publishLocked(snapshot)
+            UploadTaskProgressSource.remove(referenceId)
+            if (notificationId != 0) {
+                UploadNotificationIdProvider.releaseProgressId(referenceId)
+                UploadNotificationIdProvider.releaseFailureId(referenceId)
+            }
+            isChunkedUploading
+        }
+        if (shouldAbortUpload) {
+            chunkedFileUploader?.abortUpload { }
+        }
+    }
+
+    private fun buildSnapshot(
+        phase: UploadPhase,
+        failedPhase: UploadPhase? = null,
+        errorCode: String? = null
+    ): UploadTaskSnapshot =
+        UploadTaskSnapshot(
+            referenceId = referenceId,
+            fileName = fileName,
+            phase = phase,
+            uploadedBytes = lastUploadedBytes,
+            totalBytes = totalBytes,
+            progressPercent = lastReportedProgress.takeIf { it >= 0 },
+            failedPhase = failedPhase,
+            errorCode = errorCode
+        )
+
+    private fun isUploadStopped(): Boolean = cancelRequested || terminalHandled || isStopped
+
+    override fun onStopped() {
+        finishCancelled()
         super.onStopped()
     }
-
-    private fun initNotificationSetup() {
-        mNotifyManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        mBuilder = NotificationCompat.Builder(
-            context,
-            NotificationUtils.NotificationChannels
-                .NOTIFICATION_CHANNEL_UPLOADS.name
-        )
-    }
-
-    private fun initNotificationWithPercentage() {
-        val initNotification = mBuilder!!
-            .setContentTitle(context.resources.getString(R.string.nc_upload_in_progess))
-            .setContentText(getNotificationContentText(ZERO_PERCENT))
-            .setSmallIcon(R.drawable.upload_white)
-            .setOngoing(true)
-            .setProgress(HUNDRED_PERCENT, ZERO_PERCENT, false)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setGroup(NotificationUtils.KEY_UPLOAD_GROUP)
-            .setContentIntent(getIntentToOpenConversation())
-            .addAction(
-                R.drawable.ic_cancel_white_24dp,
-                getResourceString(context, R.string.nc_cancel),
-                getCancelUploadIntent()
-            )
-            .build()
-
-        notificationId = SystemClock.uptimeMillis().toInt()
-        mNotifyManager!!.notify(notificationId, initNotification)
-        // only need one summary notification but multiple upload worker can call it more than once but it is safe
-        // because of the same notification object config and id.
-        makeSummaryNotification()
-    }
-
-    private fun makeSummaryNotification() {
-        // summary notification encapsulating the group of notifications
-        val summaryNotification = NotificationCompat.Builder(
-            context,
-            NotificationUtils.NotificationChannels
-                .NOTIFICATION_CHANNEL_UPLOADS.name
-        ).setSmallIcon(R.drawable.upload_white)
-            .setGroup(NotificationUtils.KEY_UPLOAD_GROUP)
-            .setGroupSummary(true)
-            .build()
-
-        mNotifyManager?.notify(NotificationUtils.GROUP_SUMMARY_NOTIFICATION_ID, summaryNotification)
-    }
-
-    private fun getActiveUploadNotifications(): Int? {
-        // filter out active notifications that are upload notifications using group
-        return mNotifyManager?.activeNotifications?.filter {
-            it.notification.group == NotificationUtils
-                .KEY_UPLOAD_GROUP
-        }?.size
-    }
-
-    private fun cancelNotification() {
-        mNotifyManager?.cancel(notificationId)
-        // summary notification would not get dismissed automatically
-        // if child notifications are cancelled programmatically
-        // so check if only 1 notification left if yes
-        // then cancel it (which is summary notification)
-        if (getActiveUploadNotifications() == 1) {
-            mNotifyManager?.cancel(NotificationUtils.GROUP_SUMMARY_NOTIFICATION_ID)
-        }
-    }
-
-    private fun getNotificationContentText(percentage: Int): String =
-        String.format(
-            getResourceString(context, R.string.nc_upload_notification_text),
-            getShortenedFileName(),
-            conversationName,
-            percentage
-        )
-
-    private fun getShortenedFileName(): String =
-        if (fileName.length > NOTIFICATION_FILE_NAME_MAX_LENGTH) {
-            THREE_DOTS + fileName.takeLast(NOTIFICATION_FILE_NAME_MAX_LENGTH)
-        } else {
-            fileName
-        }
-
-    private fun getCancelUploadIntent(): PendingIntent =
-        WorkManager.getInstance(applicationContext)
-            .createCancelPendingIntent(id)
-
-    private fun getIntentToOpenConversation(): PendingIntent? {
-        val bundle = Bundle()
-        val intent = Intent(context, MainActivity::class.java)
-        intent.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
-
-        bundle.putString(KEY_ROOM_TOKEN, roomToken)
-        bundle.putLong(KEY_INTERNAL_USER_ID, currentUser.id!!)
-
-        intent.putExtras(bundle)
-
-        val requestCode = System.currentTimeMillis().toInt()
-        val intentFlag: Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            PendingIntent.FLAG_MUTABLE
-        } else {
-            0
-        }
-        return PendingIntent.getActivity(context, requestCode, intent, intentFlag)
-    }
-
-    private fun showFailedToUploadNotification() {
-        val failureTitle = getResourceString(context, R.string.nc_upload_failed_notification_title)
-        val failureText = String.format(
-            getResourceString(context, R.string.nc_upload_failed_notification_text),
-            fileName
-        )
-        val failureNotification = NotificationCompat.Builder(
-            context,
-            NotificationUtils.NotificationChannels
-                .NOTIFICATION_CHANNEL_UPLOADS.name
-        )
-            .setContentTitle(failureTitle)
-            .setContentText(failureText)
-            .setSmallIcon(R.drawable.baseline_error_24)
-            .setGroup(NotificationUtils.KEY_UPLOAD_GROUP)
-            .setOngoing(false)
-            .build()
-
-        mNotifyManager?.cancel(notificationId)
-        // update current notification with failure info
-        mNotifyManager!!.notify(SystemClock.uptimeMillis().toInt(), failureNotification)
-    }
-
-    private fun getResourceString(context: Context, resourceId: Int): String = context.resources.getString(resourceId)
 
     companion object {
         private val TAG = UploadAndShareFilesWorker::class.simpleName
@@ -308,11 +369,13 @@ class UploadAndShareFilesWorker(val context: Context, workerParameters: WorkerPa
         private const val ROOM_TOKEN = "ROOM_TOKEN"
         private const val CONVERSATION_NAME = "CONVERSATION_NAME"
         private const val META_DATA = "META_DATA"
+        private const val REFERENCE_ID = "REFERENCE_ID"
         private const val CHUNK_UPLOAD_THRESHOLD_SIZE: Long = 1024000
-        private const val NOTIFICATION_FILE_NAME_MAX_LENGTH = 20
-        private const val THREE_DOTS = "…"
         private const val HUNDRED_PERCENT = 100
-        private const val ZERO_PERCENT = 0
+        private const val SHARE_TYPE_ROOM = "10"
+        private const val UPLOAD_FAILED_CODE = "UPLOAD_FAILED"
+        private const val SHARE_FAILED_CODE = "SHARE_FAILED"
+        private val HTTP_SUCCESS_RANGE = 200..299
         const val REQUEST_PERMISSION = 3123
 
         fun requestStoragePermission(activity: Activity) {
@@ -349,17 +412,28 @@ class UploadAndShareFilesWorker(val context: Context, workerParameters: WorkerPa
             }
         }
 
-        fun upload(fileUri: String, roomToken: String, conversationName: String, metaData: String?) {
+        fun upload(
+            fileUri: String,
+            roomToken: String,
+            conversationName: String,
+            metaData: String?,
+            referenceId: String = SendMessageUtils().generateReferenceId()
+        ) {
             val data: Data = Data.Builder()
                 .putString(DEVICE_SOURCE_FILE, fileUri)
                 .putString(ROOM_TOKEN, roomToken)
                 .putString(CONVERSATION_NAME, conversationName)
                 .putString(META_DATA, metaData)
+                .putString(REFERENCE_ID, referenceId)
                 .build()
             val uploadWorker: OneTimeWorkRequest = OneTimeWorkRequest.Builder(UploadAndShareFilesWorker::class.java)
                 .setInputData(data)
                 .build()
-            WorkManager.getInstance().enqueueUniqueWork(fileUri, ExistingWorkPolicy.KEEP, uploadWorker)
+            WorkManager.getInstance().enqueueUniqueWork(
+                "upload-$referenceId",
+                ExistingWorkPolicy.KEEP,
+                uploadWorker
+            )
         }
     }
 }

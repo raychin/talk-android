@@ -30,7 +30,6 @@ import com.nextcloud.talk.filebrowser.models.properties.OCId
 import com.nextcloud.talk.filebrowser.models.properties.OCSize
 import com.nextcloud.talk.dagger.modules.RestModule
 import com.nextcloud.talk.data.user.model.User
-import com.nextcloud.talk.jobs.ShareOperationWorker
 import com.nextcloud.talk.remotefilebrowser.model.RemoteFileBrowserItem
 import com.nextcloud.talk.utils.ApiUtils
 import com.nextcloud.talk.utils.FileUtils
@@ -65,7 +64,7 @@ class ChunkedFileUploader(
         remoteChunkUrl = ApiUtils.getUrlForChunkedUpload(currentUser.baseUrl!!, currentUser.userId!!)
     }
 
-    @Suppress("Detekt.TooGenericExceptionCaught")
+    @Suppress("Detekt.TooGenericExceptionCaught", "Detekt.ReturnCount")
     fun upload(localFile: File, mimeType: MediaType?, targetPath: String): Boolean {
         try {
             uploadFolderUri = remoteChunkUrl + "/" + FileUtils.md5Sum(localFile)
@@ -82,12 +81,27 @@ class ChunkedFileUploader(
             val missingChunks: List<Chunk> = checkMissingChunks(chunksOnServer, localFile.length())
             Log.d(TAG, "missingChunks: " + missingChunks.size)
 
+            val totalBytes = localFile.length()
+            val missingBytes = missingChunks.sumOf { it.length() }.coerceAtMost(totalBytes)
+            var uploadedBytes = (totalBytes - missingBytes).coerceIn(0L, totalBytes)
+            listener.onTransferProgress(uploadedBytes, totalBytes)
+
             for (missingChunk in missingChunks) {
                 if (isUploadAborted) return false
-                uploadChunk(localFile, uploadFolderUri, mimeType, missingChunk, missingChunk.length())
+                uploadChunk(
+                    localFile,
+                    uploadFolderUri,
+                    mimeType,
+                    missingChunk,
+                    missingChunk.length(),
+                    uploadedBytes
+                )
+                uploadedBytes = (uploadedBytes + missingChunk.length()).coerceAtMost(totalBytes)
+                listener.onTransferProgress(uploadedBytes, totalBytes)
             }
 
             assembleChunks(uploadFolderUri, targetPath)
+            listener.onTransferProgress(totalBytes, totalBytes)
             return true
         } catch (e: Exception) {
             Log.e(TAG, "Something went wrong in ChunkedFileUploader", e)
@@ -203,12 +217,14 @@ class ChunkedFileUploader(
         return null
     }
 
+    @Suppress("Detekt.LongParameterList")
     private fun uploadChunk(
         localFile: File,
         uploadFolderUri: String,
         mimeType: MediaType?,
         chunk: Chunk,
-        chunkSize: Long
+        chunkSize: Long,
+        alreadyTransferredBytes: Long
     ) {
         val startString = java.lang.String.format(Locale.ROOT, "%016d", chunk.start)
         val endString = java.lang.String.format(Locale.ROOT, "%016d", chunk.end)
@@ -230,6 +246,7 @@ class ChunkedFileUploader(
                 channel,
                 chunkSize,
                 chunk.start,
+                alreadyTransferredBytes,
                 listener
             )
 
@@ -297,14 +314,7 @@ class ChunkedFileUploader(
             destinationUri.toHttpUrlOrNull()!!,
             true
         ) { response: Response ->
-            if (response.isSuccessful) {
-                ShareOperationWorker.shareFile(
-                    roomToken,
-                    currentUser,
-                    targetPath,
-                    metaData
-                )
-            } else {
+            if (!response.isSuccessful) {
                 throw IOException("Failed to assemble chunks. response code: " + response.code)
             }
         }

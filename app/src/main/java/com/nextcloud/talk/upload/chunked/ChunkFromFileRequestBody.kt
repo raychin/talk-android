@@ -16,63 +16,84 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 
 /**
- * A Request body that represents a file chunk and include information about the progress when uploading it
+ * A Request body that represents a file chunk and reports the accumulated upload progress.
+ *
+ * [offset] locates the chunk in the file. [alreadyTransferredBytes] is the number of bytes
+ * completed in the whole upload before this chunk starts. They must never be used
+ * interchangeably.
  *
  * @author David González Verdugo
  */
+@Suppress("Detekt.LongParameterList")
 class ChunkFromFileRequestBody(
     file: File,
     contentType: MediaType?,
     channel: FileChannel?,
     chunkSize: Long,
     offset: Long,
+    alreadyTransferredBytes: Long,
     listener: OnDataTransferProgressListener
 ) : RequestBody() {
-    private val mFile: File
-    private val mContentType: MediaType?
-    private val mChannel: FileChannel
-    private val mChunkSize: Long
-    private val mOffset: Long
-    private var mTransferred: Long
-    private var mDataTransferListener: OnDataTransferProgressListener
-    private val mBuffer = ByteBuffer.allocate(BUFFER_CAPACITY)
+    private val mContentType: MediaType? = contentType
+    private val mChannel: FileChannel = requireNotNull(channel) { "File channel may not be null" }
+    private val mChunkSize: Long = chunkSize
+    private val mOffset: Long = offset
+    private val mTotalSize: Long = file.length()
+    private val mDataTransferListener: OnDataTransferProgressListener = listener
+    private val mBuffer: ByteBuffer = ByteBuffer.allocate(BUFFER_CAPACITY)
+    private var mTransferred: Long = alreadyTransferredBytes.coerceIn(0L, mTotalSize)
+
+    init {
+        require(chunkSize > 0) { "Chunk size must be greater than zero" }
+    }
+
     override fun contentLength(): Long =
         try {
-            mChunkSize.coerceAtMost(mChannel.size() - mOffset)
+            mChunkSize.coerceAtMost((mChannel.size() - mOffset).coerceAtLeast(0L))
         } catch (e: IOException) {
             mChunkSize
         }
 
+    @Suppress("MagicNumber")
     @Throws(IOException::class)
     override fun writeTo(sink: BufferedSink) {
-        var readCount: Int
+        var lastReportedPercentage = -1
         try {
             mChannel.position(mOffset)
-            var size = mFile.length()
-            if (size == 0L) {
-                size = -1
-            }
-            val maxCount = (mOffset + mChunkSize - 1).coerceAtMost(mChannel.size())
-            var percentageOld = 0
-            while (mChannel.position() < maxCount) {
-                readCount = mChannel.read(mBuffer)
-                sink.buffer.write(mBuffer.array(), 0, readCount)
+            val endExclusive = (mOffset + mChunkSize).coerceAtMost(mTotalSize)
+
+            while (mChannel.position() < endExclusive) {
+                val remaining = (endExclusive - mChannel.position())
+                    .coerceAtMost(BUFFER_CAPACITY.toLong())
+                    .toInt()
+
                 mBuffer.clear()
-                if (mTransferred < maxCount) { // condition to avoid accumulate progress for repeated chunks
-                    mTransferred += readCount.toLong()
+                mBuffer.limit(remaining)
+
+                val readCount = mChannel.read(mBuffer)
+                if (readCount <= 0) {
+                    break
                 }
 
-                val percentage =
-                    if (size > ZERO_PERCENT) (mTransferred * HUNDRED_PERCENT / size).toInt() else ZERO_PERCENT
-                if (percentage > percentageOld) {
-                    percentageOld = percentage
-                    mDataTransferListener.onTransferProgress(
-                        percentage
-                    )
+                sink.write(mBuffer.array(), 0, readCount)
+                mTransferred = (mTransferred + readCount).coerceAtMost(mTotalSize)
+
+                val percentage = if (mTotalSize > 0L) {
+                    ((mTransferred * HUNDRED_PERCENT) / mTotalSize)
+                        .toInt()
+                        .coerceIn(0, HUNDRED_PERCENT)
+                } else {
+                    0
                 }
+
+                if (percentage > lastReportedPercentage) {
+                    lastReportedPercentage = percentage
+                    mDataTransferListener.onTransferProgress(mTransferred, mTotalSize)
+                }
+
+                mBuffer.clear()
             }
         } catch (io: IOException) {
-            // any read problem will be handled as if the file is not there
             val fnf = java.io.FileNotFoundException("Exception reading source file")
             fnf.initCause(io)
             throw fnf
@@ -82,21 +103,7 @@ class ChunkFromFileRequestBody(
     override fun contentType(): MediaType? = mContentType
 
     companion object {
-        private val TAG = ChunkFromFileRequestBody::class.java.simpleName
         private const val BUFFER_CAPACITY = 4096
         private const val HUNDRED_PERCENT = 100
-        private const val ZERO_PERCENT = 0
-    }
-
-    init {
-        requireNotNull(channel) { "File may not be null" }
-        require(chunkSize > 0) { "Chunk size must be greater than zero" }
-        mFile = file
-        mChannel = channel
-        mChunkSize = chunkSize
-        mOffset = offset
-        mTransferred = offset
-        mDataTransferListener = listener
-        mContentType = contentType
     }
 }

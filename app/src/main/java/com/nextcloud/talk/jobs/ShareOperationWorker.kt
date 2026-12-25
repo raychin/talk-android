@@ -52,7 +52,8 @@ class ShareOperationWorker(context: Context, workerParams: WorkerParameters) : W
                 filePath,
                 roomToken,
                 "10",
-                metaData
+                metaData,
+                null
             )
                 .subscribeOn(Schedulers.io())
                 .blockingSubscribe(

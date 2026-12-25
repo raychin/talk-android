@@ -154,6 +154,7 @@ import com.nextcloud.talk.utils.bundle.BundleKeys.KEY_ROOM_TOKEN
 import com.nextcloud.talk.utils.bundle.BundleKeys.KEY_SCROLL_TO_NOTIFICATION_CATEGORY
 import com.nextcloud.talk.utils.bundle.BundleKeys.KEY_SHARED_MESSAGE_IDS
 import com.nextcloud.talk.utils.bundle.BundleKeys.KEY_SHARED_TEXT
+import com.nextcloud.talk.utils.message.SendMessageUtils
 import com.nextcloud.talk.utils.permissions.PlatformPermissionUtil
 import com.nextcloud.talk.utils.power.PowerManagerUtils
 import com.nextcloud.talk.utils.rx.SearchViewObservable.Companion.observeSearchView
@@ -1956,7 +1957,8 @@ class ConversationsListActivity :
                     it,
                     selectedConversation!!.token,
                     selectedConversation!!.displayName,
-                    null
+                    null,
+                    SendMessageUtils().generateReferenceId()
                 )
             }
         } catch (e: IllegalArgumentException) {

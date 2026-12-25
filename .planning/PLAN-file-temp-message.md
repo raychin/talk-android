@@ -1,4 +1,8 @@
-# 文件临时消息 —— 完整开发计划
+# 【已废弃，请勿直接实施】文件临时消息 —— 早期草案
+
+> 本草案的部分假设已过时/不可靠（尤其是“主动再发送 confirm 消息”和直接存 Content URI）。
+> 后续以 `PLAN-upload-progress-foreground.md` 与 `PLAN-chat-local-file-upload-message.md` 为准。
+> 本文仅保留作历史参考。
 
 > 支持本地文件作为临时消息发送，文件上传成功后替换为在线消息
 
