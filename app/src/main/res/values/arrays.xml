@@ -14,6 +14,13 @@
         <item>SOCKS</item>
     </array>
 
+    <array name="proxy_type_entry_values">
+        <item>No proxy</item>
+        <item>HTTP</item>
+        <item>DIRECT</item>
+        <item>SOCKS</item>
+    </array>
+
     <array name="message_notification_levels">
         <item>@string/nc_notify_me_never</item>
         <item>@string/nc_notify_me_mention</item>
@@ -53,11 +60,11 @@
     </array>
 
     <array name="screen_lock_timeout_entry_values">
-        <item>@string/nc_screen_lock_timeout_immediate</item>
-        <item>@string/nc_screen_lock_timeout_thirty</item>
-        <item>@string/nc_screen_lock_timeout_sixty</item>
-        <item>@string/nc_screen_lock_timeout_three_hundred</item>
-        <item>@string/nc_screen_lock_timeout_six_hundred</item>
+        <item>immediate</item>
+        <item>30</item>
+        <item>60</item>
+        <item>300</item>
+        <item>600</item>
     </array>
 
     <array name="screen_lock_timeout_entry_int_values">

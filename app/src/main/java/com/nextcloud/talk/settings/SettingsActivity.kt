@@ -114,6 +114,7 @@ import javax.inject.Inject
 import androidx.core.content.edit
 
 @Suppress("LargeClass", "TooManyFunctions")
+@OptIn(ExperimentalCoroutinesApi::class)
 @AutoInjector(NextcloudTalkApplication::class)
 class SettingsActivity :
     BaseActivity(),
@@ -709,8 +710,7 @@ class SettingsActivity :
         screenLockFlow = appPreferences.readBoolean(AppPreferencesImpl.SCREEN_LOCK)
         screenLockTimeoutFlow = appPreferences.readString(AppPreferencesImpl.SCREEN_LOCK_TIMEOUT)
 
-        val themeKey = context.resources.getString(R.string.nc_settings_theme_key)
-        themeFlow = appPreferences.readString(themeKey)
+        themeFlow = appPreferences.readString(AppPreferencesImpl.THEME_PREFERENCE_KEY)
 
         val privacyKey = context.resources.getString(R.string.nc_settings_read_privacy_key)
         readPrivacyFlow = appPreferences.readBoolean(privacyKey)
@@ -718,25 +718,32 @@ class SettingsActivity :
         typingStatusFlow = appPreferences.readBoolean(AppPreferencesImpl.TYPING_STATUS)
         phoneBookIntegrationFlow = appPreferences.readBoolean(AppPreferencesImpl.PHONE_BOOK_INTEGRATION)
 
-        var pos = resources.getStringArray(R.array.screen_lock_timeout_entry_values).indexOf(
-            appPreferences.screenLockTimeout
-        )
+        val screenLockTimeoutValues = AppPreferencesImpl.screenLockTimeoutValues()
+        val screenLockTimeoutDescriptions = resources.getStringArray(R.array.screen_lock_timeout_descriptions)
+        var pos = screenLockTimeoutValues.indexOf(appPreferences.screenLockTimeout)
+            .takeIf { it in screenLockTimeoutValues.indices }
+            ?: 0
         binding.settingsScreenLockTimeoutLayoutDropdown.setText(
-            resources.getStringArray(R.array.screen_lock_timeout_descriptions)[pos]
+            screenLockTimeoutDescriptions.getOrNull(pos) ?: ""
         )
 
         binding.settingsScreenLockTimeoutLayoutDropdown.setSimpleItems(R.array.screen_lock_timeout_descriptions)
         binding.settingsScreenLockTimeoutLayoutDropdown.setOnItemClickListener { _, _, position, _ ->
-            val entryVal: String = resources.getStringArray(R.array.screen_lock_timeout_entry_values)[position]
+            val entryVal = AppPreferencesImpl.screenLockTimeoutValueAt(position)
+                ?: return@setOnItemClickListener
             appPreferences.screenLockTimeout = entryVal
             SecurityUtils.createKey(entryVal)
         }
-        pos = resources.getStringArray(R.array.theme_entry_values).indexOf(appPreferences.theme)
-        binding.settingsTheme.setText(resources.getStringArray(R.array.theme_descriptions)[pos])
+        val themeValues = resources.getStringArray(R.array.theme_entry_values)
+        val themeDescriptions = resources.getStringArray(R.array.theme_descriptions)
+        pos = themeValues.indexOf(appPreferences.theme)
+            .takeIf { it in themeValues.indices }
+            ?: 0
+        binding.settingsTheme.setText(themeDescriptions.getOrNull(pos) ?: "")
 
         binding.settingsTheme.setSimpleItems(R.array.theme_descriptions)
         binding.settingsTheme.setOnItemClickListener { _, _, position, _ ->
-            val entryVal: String = resources.getStringArray(R.array.theme_entry_values)[position]
+            val entryVal: String = themeValues[position]
             appPreferences.theme = entryVal
         }
 
@@ -867,13 +874,16 @@ class SettingsActivity :
     }
 
     private fun setupProxyTypeSettings() {
-        if (appPreferences.proxyType == null) {
-            appPreferences.proxyType = resources.getString(R.string.nc_no_proxy)
-        }
-        binding.settingsProxyChoice.setText(appPreferences.proxyType)
+        val proxyTypeValues = AppPreferencesImpl.proxyTypeValues()
+        val proxyTypeDescriptions = resources.getStringArray(R.array.proxy_type_descriptions)
+        val proxyTypeIndex = proxyTypeValues.indexOf(appPreferences.proxyType)
+            .takeIf { it in proxyTypeValues.indices }
+            ?: 0
+        binding.settingsProxyChoice.setText(proxyTypeDescriptions.getOrNull(proxyTypeIndex) ?: "")
         binding.settingsProxyChoice.setSimpleItems(R.array.proxy_type_descriptions)
         binding.settingsProxyChoice.setOnItemClickListener { _, _, position, _ ->
-            val entryVal = resources.getStringArray(R.array.proxy_type_descriptions)[position]
+            val entryVal = AppPreferencesImpl.proxyTypeValueAt(position)
+                ?: return@setOnItemClickListener
             appPreferences.proxyType = entryVal
         }
 
@@ -903,9 +913,7 @@ class SettingsActivity :
             }
         }
 
-        if (((context.resources.getString(R.string.nc_no_proxy)) == appPreferences.proxyType) ||
-            appPreferences.proxyType == null
-        ) {
+        if (AppPreferencesImpl.PROXY_TYPE_NONE == appPreferences.proxyType) {
             hideProxySettings()
         } else {
             showProxySettings()
@@ -1411,12 +1419,13 @@ class SettingsActivity :
         CoroutineScope(Dispatchers.Main).launch {
             var state = appPreferences.proxyType
             proxyTypeFlow.collect { newString ->
-                if (newString != state) {
-                    state = newString
-                    if (((context.resources.getString(R.string.nc_no_proxy)) == newString) || newString.isEmpty()) {
+                val newProxyType = AppPreferencesImpl.normalizeProxyType(newString)
+                if (newProxyType != state) {
+                    state = newProxyType
+                    if (AppPreferencesImpl.PROXY_TYPE_NONE == newProxyType) {
                         hideProxySettings()
                     } else {
-                        when (newString) {
+                        when (newProxyType) {
                             "HTTP" -> {
                                 binding.settingsProxyPortEdit.setText(getString(R.string.nc_settings_http_value))
                                 appPreferences.proxyPort = getString(R.string.nc_settings_http_value)

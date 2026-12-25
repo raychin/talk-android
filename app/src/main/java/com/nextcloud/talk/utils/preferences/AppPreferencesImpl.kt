@@ -32,20 +32,18 @@ class AppPreferencesImpl(val context: Context) : AppPreferences {
 
     override fun getProxyType(): String =
         runBlocking {
-            async { readString(PROXY_TYPE, context.resources.getString(R.string.nc_no_proxy)).first() }
-        }.getCompleted()
+            normalizeProxyType(readString(PROXY_TYPE, PROXY_TYPE_NONE).first())
+        }
 
     override fun setProxyType(proxyType: String?) =
         runBlocking<Unit> {
-            async {
-                if (proxyType != null) {
-                    writeString(PROXY_TYPE, proxyType)
-                }
+            if (proxyType != null) {
+                writeString(PROXY_TYPE, normalizeProxyType(proxyType))
             }
         }
 
     override fun removeProxyType() {
-        proxyType = ""
+        proxyType = PROXY_TYPE_NONE
     }
 
     override fun getProxyHost(): String = runBlocking { async { readString(PROXY_HOST).first() } }.getCompleted()
@@ -339,17 +337,20 @@ class AppPreferencesImpl(val context: Context) : AppPreferences {
         }
 
     override fun getScreenLockTimeout(): String {
-        val default = context.resources.getString(R.string.nc_screen_lock_timeout_sixty)
-        val read = runBlocking { async { readString(SCREEN_LOCK_TIMEOUT).first() } }.getCompleted()
-        return read.ifEmpty { default }
+        return runBlocking {
+            val stored = readString(SCREEN_LOCK_TIMEOUT).first()
+            val normalized = normalizeScreenLockTimeout(stored)
+            if (stored.isNotEmpty() && stored != normalized) {
+                writeString(SCREEN_LOCK_TIMEOUT, normalized)
+            }
+            normalized
+        }
     }
 
     override fun setScreenLockTimeout(value: String?) =
         runBlocking<Unit> {
-            async {
-                if (value != null) {
-                    writeString(SCREEN_LOCK_TIMEOUT, value)
-                }
+            if (value != null) {
+                writeString(SCREEN_LOCK_TIMEOUT, normalizeScreenLockTimeout(value))
             }
         }
 
@@ -358,19 +359,32 @@ class AppPreferencesImpl(val context: Context) : AppPreferences {
     }
 
     override fun getTheme(): String {
-        val key = context.resources.getString(R.string.nc_settings_theme_key)
-        val default = context.resources.getString(R.string.nc_default_theme)
-        val read = runBlocking { async { readString(key).first() } }.getCompleted()
-        return read.ifEmpty { default }
+        return runBlocking {
+            val stored = readString(THEME_PREFERENCE_KEY).first()
+            if (stored.isNotEmpty()) {
+                return@runBlocking stored
+            }
+
+            // 旧版本将主题 key 放在可翻译资源里；当前语言仍匹配时迁移到固定 key。
+            val legacyKey = context.resources.getString(R.string.nc_settings_theme_key)
+            val legacyValue = if (legacyKey != THEME_PREFERENCE_KEY) {
+                readString(legacyKey).first()
+            } else {
+                ""
+            }
+            if (legacyValue.isNotEmpty()) {
+                writeString(THEME_PREFERENCE_KEY, legacyValue)
+                legacyValue
+            } else {
+                context.resources.getString(R.string.nc_default_theme)
+            }
+        }
     }
 
     override fun setTheme(value: String?) =
         runBlocking<Unit> {
-            async {
-                if (value != null) {
-                    val key = context.resources.getString(R.string.nc_settings_theme_key)
-                    writeString(key, value)
-                }
+            if (value != null) {
+                writeString(THEME_PREFERENCE_KEY, value)
             }
         }
 
@@ -732,10 +746,47 @@ class AppPreferencesImpl(val context: Context) : AppPreferences {
             .commit()
     }
 
+    private fun normalizeScreenLockTimeout(value: String?): String {
+        if (value.isNullOrEmpty()) {
+            return SCREEN_LOCK_TIMEOUT_DEFAULT
+        }
+        if (value in SCREEN_LOCK_TIMEOUT_VALUES) {
+            return value
+        }
+
+        // 旧版本把当前语言的显示文案直接存成值；在当前语言仍匹配时迁移成稳定值。
+        val legacyStringIds = listOf(
+            R.string.nc_screen_lock_timeout_immediate,
+            R.string.nc_screen_lock_timeout_thirty,
+            R.string.nc_screen_lock_timeout_sixty,
+            R.string.nc_screen_lock_timeout_three_hundred,
+            R.string.nc_screen_lock_timeout_six_hundred
+        )
+        val legacyIndex = legacyStringIds.indexOfFirst { context.getString(it) == value }
+        if (legacyIndex in SCREEN_LOCK_TIMEOUT_VALUES.indices) {
+            return SCREEN_LOCK_TIMEOUT_VALUES[legacyIndex]
+        }
+
+        // 其他语言的数字可能使用本地数字字符（如波斯语），统一转成 ASCII 数字再匹配。
+        val asciiDigits = buildString {
+            value.forEach { character ->
+                val digit = Character.digit(character, 10)
+                append(if (digit >= 0) digit.toString() else character.toString())
+            }
+        }
+        if (asciiDigits in SCREEN_LOCK_TIMEOUT_VALUES) {
+            return asciiDigits
+        }
+
+        // 旧选项里唯一非数字的值就是各语言中的“立即”，切换语言后也应保留立即锁定语义。
+        return "immediate"
+    }
+
     companion object {
         @Suppress("UnusedPrivateProperty")
         private val TAG = AppPreferencesImpl::class.simpleName
         private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+        const val PROXY_TYPE_NONE = "No proxy"
         const val PROXY_TYPE = "proxy_type"
         const val PROXY_HOST = "proxy_host"
         const val PROXY_PORT = "proxy_port"
@@ -757,6 +808,10 @@ class AppPreferencesImpl(val context: Context) : AppPreferences {
         const val PHONE_BOOK_INTEGRATION = "phone_book_integration"
         const val LINK_PREVIEWS = "link_previews"
         const val SCREEN_LOCK_TIMEOUT = "screen_lock_timeout"
+        const val SCREEN_LOCK_TIMEOUT_DEFAULT = "60"
+        const val THEME_PREFERENCE_KEY = "theme"
+        private val PROXY_TYPE_VALUES = listOf(PROXY_TYPE_NONE, "HTTP", "DIRECT", "SOCKS")
+        private val SCREEN_LOCK_TIMEOUT_VALUES = listOf("immediate", "30", "60", "300", "600")
         const val DB_CYPHER_V4_UPGRADE = "db_cypher_v4_upgrade"
         const val DB_ROOM_MIGRATED = "db_room_migrated"
         const val PHONE_BOOK_INTEGRATION_LAST_RUN = "phone_book_integration_last_run"
@@ -773,6 +828,22 @@ class AppPreferencesImpl(val context: Context) : AppPreferences {
 
         const val APP_LANGUAGE = "app_language"
         const val KEEP_ALIVE_ENABLED = "keep_alive_enabled"
+
+        @JvmStatic
+        fun normalizeProxyType(value: String?): String =
+            if (value in PROXY_TYPE_VALUES) value!! else PROXY_TYPE_NONE
+
+        @JvmStatic
+        fun screenLockTimeoutValues(): List<String> = SCREEN_LOCK_TIMEOUT_VALUES
+
+        @JvmStatic
+        fun screenLockTimeoutValueAt(position: Int): String? = SCREEN_LOCK_TIMEOUT_VALUES.getOrNull(position)
+
+        @JvmStatic
+        fun proxyTypeValues(): List<String> = PROXY_TYPE_VALUES
+
+        @JvmStatic
+        fun proxyTypeValueAt(position: Int): String? = PROXY_TYPE_VALUES.getOrNull(position)
 
         private fun String.convertStringToArray(): Array<Float> {
             var varString = this

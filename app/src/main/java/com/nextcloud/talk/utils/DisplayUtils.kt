@@ -100,7 +100,7 @@ object DisplayUtils {
     fun isAppThemeDarkMode(context: Context): Boolean =
         runBlocking {
             val appPreferences = AppPreferencesImpl(context)
-            val themeKey = context.resources.getString(R.string.nc_settings_theme_key)
+            val themeKey = AppPreferencesImpl.THEME_PREFERENCE_KEY
             val theme = appPreferences.readString(themeKey).first()
             return@runBlocking when (theme) {
                 "night_no" -> false

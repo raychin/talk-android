@@ -6,15 +6,11 @@
  */
 package com.nextcloud.talk.utils;
 
-import android.content.res.Resources;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.security.keystore.KeyProperties;
 import android.security.keystore.UserNotAuthenticatedException;
 import android.util.Log;
-
-import com.nextcloud.talk.R;
-import com.nextcloud.talk.application.NextcloudTalkApplication;
 
 import java.io.IOException;
 import java.security.InvalidAlgorithmParameterException;
@@ -25,9 +21,6 @@ import java.security.NoSuchAlgorithmException;
 import java.security.NoSuchProviderException;
 import java.security.UnrecoverableKeyException;
 import java.security.cert.CertificateException;
-import java.util.Arrays;
-import java.util.List;
-
 import javax.crypto.BadPaddingException;
 import javax.crypto.Cipher;
 import javax.crypto.IllegalBlockSizeException;
@@ -107,10 +100,23 @@ public class SecurityUtils {
     }
 
     private static int getIntegerFromStringTimeout(String validity) {
-        Resources resources = NextcloudTalkApplication.Companion.getSharedApplication().getResources();
-        List<String> entryValues = Arrays.asList(resources.getStringArray(R.array.screen_lock_timeout_entry_values));
-        int[] entryIntValues = resources.getIntArray(R.array.screen_lock_timeout_entry_int_values);
-        int indexOfValidity = entryValues.indexOf(validity);
-        return entryIntValues[indexOfValidity];
+        if (validity == null) {
+            return 60;
+        }
+        switch (validity) {
+            case "immediate":
+                return 1;
+            case "30":
+                return 30;
+            case "60":
+                return 60;
+            case "300":
+                return 300;
+            case "600":
+                return 600;
+            default:
+                // Unknown or legacy localized values must not be used as array indexes.
+                return 60;
+        }
     }
 }
