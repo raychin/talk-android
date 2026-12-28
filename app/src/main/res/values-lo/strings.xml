@@ -749,4 +749,15 @@
     <plurals name="polls_amount_voters">
         <item quantity="other">%d vote</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">ອີເມວບໍ່ຖືກຕ້ອງ</string>
+    <string name="profile_invalid_phone">ເບີໂທລະສັບບໍ່ຖືກຕ້ອງ. ກະລຸນາປ້ອນເບີໂທລະສັບທີ່ຖືກຕ້ອງ ພ້ອມກັບລະຫັດປະເທດສາກົນ ເຊັ່ນ +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">ເວັບໄຊບໍ່ຖືກຕ້ອງ. ກະລຸນາປ້ອນ URL ເຕັມທີ່ເລີ່ມດ້ວຍ http:// ຫຼື https:// ເຊັ່ນ https://example.com</string>
+    <string name="profile_fix_invalid_fields">ກະລຸນາແກ້ໄຂຊ່ອງຂໍ້ມູນທີ່ບໍ່ຖືກຕ້ອງກ່ອນບັນທຶກ.</string>
+    <string name="profile_saving">ກຳລັງບັນທຶກ…</string>
+    <string name="profile_save_failed_check_value">ບັນທຶກບໍ່ສຳເລັດ. ກະລຸນາກວດສອບຄ່ານີ້ ແລ້ວລອງໃໝ່.</string>
+    <string name="profile_invalid_twitter">ຊື່ຜູ້ໃຊ້ X (Twitter) ບໍ່ຖືກຕ້ອງ. ໃຊ້ຕົວອັກສອນ, ຕົວເລກ ຫຼື ຂີດລຸ່ມ 2–15 ຕົວ, ສາມາດເລີ່ມດ້ວຍ @.</string>
+    <string name="profile_invalid_bluesky">handle Bluesky ບໍ່ຖືກຕ້ອງ. ໃສ່ handle ເຊັ່ນ name.bsky.social ຫຼືໂດເມນທີ່ຖືກຕ້ອງ.</string>
+    <string name="profile_invalid_fediverse">handle Fediverse ບໍ່ຖືກຕ້ອງ. ໃສ່ທີ່ຢູ່ username@instance ເຊັ່ນ @user@example.com.</string>
 </resources>

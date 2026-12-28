@@ -752,4 +752,15 @@
         <item quantity="one">%d szavazat</item>
         <item quantity="other">%d szavazat</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Érvénytelen e-mail-cím</string>
+    <string name="profile_invalid_phone">Érvénytelen telefonszám. Adjon meg érvényes telefonszámot nemzetközi országkóddal, például +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Érvénytelen weboldal. Adjon meg egy teljes URL-t, amely http:// vagy https:// címmel kezdődik, például https://example.com</string>
+    <string name="profile_fix_invalid_fields">Mentés előtt javítsa ki az érvénytelen mezőket.</string>
+    <string name="profile_saving">Mentés…</string>
+    <string name="profile_save_failed_check_value">A mentés nem sikerült. Ellenőrizze ezt az értéket, és próbálja újra.</string>
+    <string name="profile_invalid_twitter">Érvénytelen X (Twitter)-felhasználónév. Használjon 2–15 betűt, számot vagy aláhúzást, opcionálisan kezdő @ jellel.</string>
+    <string name="profile_invalid_bluesky">Érvénytelen Bluesky-azonosító. Adjon meg egy azonosítót, például name.bsky.social, vagy érvényes domaint.</string>
+    <string name="profile_invalid_fediverse">Érvénytelen Fediverse-azonosító. Adjon meg egy username@instance címet, például @user@example.com.</string>
 </resources>

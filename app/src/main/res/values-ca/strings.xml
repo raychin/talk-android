@@ -670,4 +670,15 @@
         <item quantity="one">%d vot</item>
         <item quantity="other">%d vots</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Adreça de correu electrònic no vàlida</string>
+    <string name="profile_invalid_phone">Número de telèfon no vàlid. Introduïu un número de telèfon vàlid amb el prefix internacional, per exemple +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Lloc web no vàlid. Introduïu una URL completa que comenci per http:// o https://, per exemple https://example.com</string>
+    <string name="profile_fix_invalid_fields">Corregiu els camps no vàlids abans de desar.</string>
+    <string name="profile_saving">S\'està desant…</string>
+    <string name="profile_save_failed_check_value">No s\'ha pogut desar. Comproveu aquest valor i torneu-ho a provar.</string>
+    <string name="profile_invalid_twitter">Usuari de X (Twitter) no vàlid. Feu servir de 2 a 15 lletres, dígits o guions baixos, opcionalment començant per @.</string>
+    <string name="profile_invalid_bluesky">Identificador de Bluesky no vàlid. Introduïu un identificador com name.bsky.social o un domini vàlid.</string>
+    <string name="profile_invalid_fediverse">Identificador de Fediverse no vàlid. Introduïu una adreça username@instance, per exemple @user@example.com.</string>
 </resources>

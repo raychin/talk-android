@@ -749,4 +749,15 @@
         <item quantity="one">%d stemme</item>
         <item quantity="other">%d stemmer</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Ugyldig e-mailadresse</string>
+    <string name="profile_invalid_phone">Ugyldigt telefonnummer. Indtast et gyldigt telefonnummer med internationalt landekode, f.eks. +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Ugyldigt websted. Indtast en komplet URL, der starter med http:// eller https://, f.eks. https://example.com</string>
+    <string name="profile_fix_invalid_fields">Ret de ugyldige felter, før du gemmer.</string>
+    <string name="profile_saving">Gemmer…</string>
+    <string name="profile_save_failed_check_value">Gemningen mislykkedes. Kontroller denne værdi, og prøv igen.</string>
+    <string name="profile_invalid_twitter">Ugyldigt X (Twitter)-brugernavn. Brug 2–15 bogstaver, cifre eller understregninger, eventuelt med et indledende @.</string>
+    <string name="profile_invalid_bluesky">Ugyldigt Bluesky-håndtag. Indtast et håndtag som name.bsky.social eller et gyldigt domæne.</string>
+    <string name="profile_invalid_fediverse">Ugyldigt Fediverse-håndtag. Indtast en username@instance-adresse, f.eks. @user@example.com.</string>
 </resources>

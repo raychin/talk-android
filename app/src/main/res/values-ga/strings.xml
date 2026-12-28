@@ -796,4 +796,15 @@
         <item quantity="many">%d vótaí</item>
         <item quantity="other">%d vótaí</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Seoladh ríomhphoist neamhbhailí</string>
+    <string name="profile_invalid_phone">Uimhir theileafóin neamhbhailí. Cuir isteach uimhir theileafóin bhailí leis an gcód tíre idirnáisiúnta, mar shampla +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Suíomh Gréasáin neamhbhailí. Cuir isteach URL iomlán a thosaíonn le http:// nó https://, mar shampla https://example.com</string>
+    <string name="profile_fix_invalid_fields">Ceartaigh na réimsí neamhbhailí sula sábhálann tú.</string>
+    <string name="profile_saving">Ag sábháil…</string>
+    <string name="profile_save_failed_check_value">Theip ar an sábháil. Seiceáil an luach seo agus triail arís.</string>
+    <string name="profile_invalid_twitter">Ainm úsáideora X (Twitter) neamhbhailí. Úsáid 2–15 litir, dhigit nó béarlagair, le @ roghnach ag an tús.</string>
+    <string name="profile_invalid_bluesky">Aitheantóir Bluesky neamhbhailí. Cuir isteach aitheantóir mar name.bsky.social nó fearann bailí.</string>
+    <string name="profile_invalid_fediverse">Aitheantóir Fediverse neamhbhailí. Cuir isteach seoladh username@instance, mar shampla @user@example.com.</string>
 </resources>

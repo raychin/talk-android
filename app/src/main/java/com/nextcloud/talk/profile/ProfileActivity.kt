@@ -18,9 +18,11 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +34,7 @@ import androidx.core.graphics.drawable.toDrawable
 import androidx.core.net.toFile
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import autodagger.AutoInjector
 import com.github.dhaval2404.imagepicker.ImagePicker
@@ -64,6 +67,10 @@ import io.reactivex.Observer
 import io.reactivex.android.schedulers.AndroidSchedulers
 import io.reactivex.disposables.Disposable
 import io.reactivex.schedulers.Schedulers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -88,6 +95,7 @@ class ProfileActivity : BaseActivity() {
     private var userInfo: UserProfileData? = null
     private var editableFields = ArrayList<String>()
     private var isProfileEnabled by mutableStateOf(false)
+    private var isSaving = false
 
     private lateinit var pickImage: PickImage
 
@@ -129,6 +137,19 @@ class ProfileActivity : BaseActivity() {
         setupActionBar()
         setContentView(binding.root)
         initSystemBars()
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (isSaving) {
+                        Snackbar.make(binding.root, R.string.profile_saving, Snackbar.LENGTH_SHORT).show()
+                        return
+                    }
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        )
         val colorScheme = viewThemeUtils.getColorScheme(this)
         binding.profileSettingEnabledProfile.apply {
             setContent {
@@ -273,6 +294,7 @@ class ProfileActivity : BaseActivity() {
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
         super.onPrepareOptionsMenu(menu)
         menu.findItem(R.id.edit).isVisible = editableFields.size > 0
+        menu.findItem(R.id.edit).isEnabled = !isSaving
         if (edit) {
             menu.findItem(R.id.edit).setTitle(R.string.save)
             menu.findItem(R.id.edit).icon = ContextCompat.getDrawable(this, R.drawable.ic_check)
@@ -283,66 +305,64 @@ class ProfileActivity : BaseActivity() {
         return true
     }
 
+    @Suppress("Detekt.ReturnCount")
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        if (item.itemId == R.id.edit) {
-            if (edit) {
-                save()
-            }
-            edit = !edit
-            if (edit) {
-                item.setTitle(R.string.save)
-                item.icon = ContextCompat.getDrawable(this, R.drawable.ic_check)
-                binding.emptyList.root.visibility = View.GONE
-                binding.userinfoList.visibility = View.VISIBLE
-                binding.profileSettingEnabledProfile.visibility = View.VISIBLE
-                if (CapabilitiesUtil.hasSpreedFeatureCapability(
-                        currentUser?.capabilities?.spreedCapability,
-                        SpreedFeatures.TEMP_USER_AVATAR_API
-                    )
-                ) {
-                    // TODO later avatar can also be checked via user fields, for now it is in Talk capability
-                    binding.avatarButtons.visibility = View.VISIBLE
-                }
-                ncApi.getEditableUserProfileFields(
-                    ApiUtils.getCredentials(currentUser!!.username, currentUser!!.token),
-                    ApiUtils.getUrlForUserFields(currentUser!!.baseUrl!!)
-                )
-                    .subscribeOn(Schedulers.io())
-                    .observeOn(AndroidSchedulers.mainThread())
-                    .subscribe(object : Observer<UserProfileFieldsOverall> {
-                        override fun onSubscribe(d: Disposable) {
-                            // unused atm
-                        }
+        if (item.itemId != R.id.edit) {
+            return super.onOptionsItemSelected(item)
+        }
 
-                        override fun onNext(userProfileFieldsOverall: UserProfileFieldsOverall) {
-                            editableFields = userProfileFieldsOverall.ocs!!.data!!
-                            adapter!!.notifyDataSetChanged()
-                        }
-
-                        override fun onError(e: Throwable) {
-                            Log.e(TAG, "Error loading editable user profile from server", e)
-                            edit = false
-                        }
-
-                        override fun onComplete() {
-                            // unused atm
-                        }
-                    })
-            } else {
-                item.setTitle(R.string.edit)
-                item.icon = ContextCompat.getDrawable(this, R.drawable.ic_edit)
-
-                binding.avatarButtons.visibility = View.GONE
-                binding.profileSettingEnabledProfile.visibility = View.GONE
-                if (adapter!!.filteredDisplayList.isEmpty()) {
-                    binding.emptyList.root.visibility = View.VISIBLE
-                    binding.userinfoList.visibility = View.GONE
-                }
-            }
-            adapter!!.notifyDataSetChanged()
+        if (isSaving) {
             return true
         }
-        return super.onOptionsItemSelected(item)
+
+        if (edit) {
+            save()
+            return true
+        }
+
+        edit = true
+        item.setTitle(R.string.save)
+        item.icon = ContextCompat.getDrawable(this, R.drawable.ic_check)
+        binding.emptyList.root.visibility = View.GONE
+        binding.userinfoList.visibility = View.VISIBLE
+        binding.profileSettingEnabledProfile.visibility = View.VISIBLE
+        if (CapabilitiesUtil.hasSpreedFeatureCapability(
+                currentUser?.capabilities?.spreedCapability,
+                SpreedFeatures.TEMP_USER_AVATAR_API
+            )
+        ) {
+            // TODO later avatar can also be checked via user fields, for now it is in Talk capability
+            binding.avatarButtons.visibility = View.VISIBLE
+        }
+        ncApi.getEditableUserProfileFields(
+            ApiUtils.getCredentials(currentUser!!.username, currentUser!!.token),
+            ApiUtils.getUrlForUserFields(currentUser!!.baseUrl!!)
+        )
+            .subscribeOn(Schedulers.io())
+            .observeOn(AndroidSchedulers.mainThread())
+            .subscribe(object : Observer<UserProfileFieldsOverall> {
+                override fun onSubscribe(d: Disposable) {
+                    // unused atm
+                }
+
+                override fun onNext(userProfileFieldsOverall: UserProfileFieldsOverall) {
+                    editableFields = userProfileFieldsOverall.ocs!!.data!!
+                    adapter?.notifyDataSetChanged()
+                }
+
+                override fun onError(e: Throwable) {
+                    Log.e(TAG, "Error loading editable user profile from server", e)
+                    edit = false
+                    invalidateOptionsMenu()
+                }
+
+                override fun onComplete() {
+                    // unused atm
+                }
+            })
+        adapter?.notifyDataSetChanged()
+        invalidateOptionsMenu()
+        return true
     }
 
     private fun colorIcons() {
@@ -564,104 +584,191 @@ class ProfileActivity : BaseActivity() {
         return result
     }
 
+    private data class PendingProfileChange(
+        val field: Field,
+        val key: String,
+        val value: String,
+        val newScope: Scope? = null
+    )
+
+    private class ProfileSaveException(
+        val change: PendingProfileChange,
+        val serverMessage: String?,
+        cause: Throwable? = null
+    ) : Exception(serverMessage, cause)
+
+    @Suppress("Detekt.LongMethod", "Detekt.TooGenericExceptionCaught", "Detekt.ReturnCount", "Detekt.ThrowsCount")
     private fun save() {
-        for (item in adapter!!.displayList!!) {
-            // Text
-            if (item.text != userInfo?.getValueByField(item.field)) {
-                val credentials = ApiUtils.getCredentials(currentUser!!.username, currentUser!!.token)
-                ncApi.setUserData(
-                    credentials,
-                    ApiUtils.getUrlForUserData(currentUser!!.baseUrl!!, currentUser!!.userId!!),
-                    item.field.fieldName,
-                    item.text
+        if (isSaving) return
+
+        val profile = userInfo ?: return
+        val items = adapter?.displayList ?: return
+        val changes = mutableListOf<PendingProfileChange>()
+        var hasValidationError = false
+
+        for (item in items) {
+            val originalValue = profile.getValueByField(item.field).orEmpty()
+            val rawValue = item.text.orEmpty()
+
+            if (rawValue != originalValue) {
+                when (val result = ProfileFieldValidator.validate(item.field, rawValue)) {
+                    is ProfileFieldValidationResult.Valid -> {
+                        item.text = result.normalizedValue
+                        item.validationError = null
+                    }
+
+                    is ProfileFieldValidationResult.Invalid -> {
+                        item.validationError = result.messageRes
+                        hasValidationError = true
+                    }
+                }
+            } else {
+                item.validationError = null
+            }
+        }
+
+        if (hasValidationError) {
+            adapter?.notifyDataSetChanged()
+            Snackbar.make(binding.root, R.string.profile_fix_invalid_fields, Snackbar.LENGTH_LONG).show()
+            return
+        }
+
+        for (item in items) {
+            val value = item.text.orEmpty()
+            if (value != profile.getValueByField(item.field).orEmpty()) {
+                changes += PendingProfileChange(
+                    field = item.field,
+                    key = item.field.fieldName,
+                    value = value
                 )
-                    .retry(DEFAULT_RETRIES)
-                    .subscribeOn(Schedulers.io())
-                    .observeOn(AndroidSchedulers.mainThread())
-                    .subscribe(object : Observer<GenericOverall> {
-                        override fun onSubscribe(d: Disposable) {
-                            // unused atm
-                        }
-
-                        override fun onNext(userProfileOverall: GenericOverall) {
-                            Log.d(TAG, "Successfully saved: " + item.text + " as " + item.field)
-                            if (item.field == Field.DISPLAYNAME) {
-                                binding?.userinfoFullName?.text = item.text
-                                // 自动生成的头像依赖显示名，名字保存成功后也要让旧的头像缓存失效。
-                                refreshAvatarAfterLocalChange()
-                            }
-                        }
-
-                        override fun onError(e: Throwable) {
-                            item.text = userInfo?.getValueByField(item.field)
-                            Snackbar.make(
-                                binding.root,
-                                String.format(
-                                    resources!!.getString(R.string.failed_to_save),
-                                    item.field
-                                ),
-                                Snackbar.LENGTH_LONG
-                            ).show()
-                            adapter!!.updateFilteredList()
-                            adapter!!.notifyDataSetChanged()
-                            Log.e(TAG, "Failed to save: " + item.text + " as " + item.field, e)
-                        }
-
-                        override fun onComplete() {
-                            // unused atm
-                        }
-                    })
             }
 
-            // Scope
-            if (item.scope != userInfo?.getScopeByField(item.field)) {
-                saveScope(item, userInfo)
+            val originalScope = profile.getScopeByField(item.field)
+            val newScope = item.scope
+            if (newScope != originalScope) {
+                newScope?.let {
+                    changes += PendingProfileChange(
+                        field = item.field,
+                        key = item.field.scopeName,
+                        value = it.id,
+                        newScope = it
+                    )
+                }
             }
-            adapter!!.updateFilteredList()
         }
 
-        // Profile enabled
-        val originalProfileEnabled = "1" == userInfo?.profileEnabled
+        val originalProfileEnabled = "1" == profile.profileEnabled
         if (isProfileEnabled != originalProfileEnabled) {
-            val newValue = if (isProfileEnabled) "1" else "0"
-            val credentials = ApiUtils.getCredentials(currentUser!!.username, currentUser!!.token)
-            ncApi.setUserData(
-                credentials,
-                ApiUtils.getUrlForUserData(currentUser!!.baseUrl!!, currentUser!!.userId!!),
-                Field.PROFILE_ENABLED.fieldName,
-                newValue
+            changes += PendingProfileChange(
+                field = Field.PROFILE_ENABLED,
+                key = Field.PROFILE_ENABLED.fieldName,
+                value = if (isProfileEnabled) "1" else "0"
             )
-                .retry(DEFAULT_RETRIES)
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(object : Observer<GenericOverall> {
-                    override fun onSubscribe(d: Disposable) {
-                        // unused atm
-                    }
-
-                    override fun onNext(genericOverall: GenericOverall) {
-                        Log.d(TAG, "Successfully saved: $newValue as ${Field.PROFILE_ENABLED.fieldName}")
-                        userInfo?.profileEnabled = newValue
-                    }
-
-                    override fun onError(e: Throwable) {
-                        isProfileEnabled = originalProfileEnabled
-                        Snackbar.make(
-                            binding.root,
-                            String.format(
-                                resources!!.getString(R.string.failed_to_save),
-                                Field.PROFILE_ENABLED.fieldName
-                            ),
-                            Snackbar.LENGTH_LONG
-                        ).show()
-                        Log.e(TAG, "Failed to save: $newValue as ${Field.PROFILE_ENABLED.fieldName}", e)
-                    }
-
-                    override fun onComplete() {
-                        // unused atm
-                    }
-                })
         }
+
+        if (changes.isEmpty()) {
+            edit = false
+            invalidateOptionsMenu()
+            showUserProfile()
+            return
+        }
+
+        val credentials = ApiUtils.getCredentials(currentUser!!.username, currentUser!!.token)
+            ?: return
+        val profileUrl = ApiUtils.getUrlForUserData(currentUser!!.baseUrl!!, currentUser!!.userId!!)
+        val profileGetUrl = ApiUtils.getUrlForUserProfile(currentUser!!.baseUrl!!)
+
+        setSavingState(true)
+        lifecycleScope.launch {
+            try {
+                for (change in changes) {
+                    val response = try {
+                        withContext(Dispatchers.IO) {
+                            ncApi.setUserData(credentials, profileUrl, change.key, change.value)
+                                .retry(DEFAULT_RETRIES)
+                                .blockingFirst()
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        throw ProfileSaveException(change, null, e)
+                    }
+
+                    val meta = response.ocs?.meta
+                    if (meta == null || meta.statusCode !in HTTP_SUCCESS_RANGE) {
+                        throw ProfileSaveException(change, meta?.message)
+                    }
+
+                    applySavedChange(profile, change)
+                }
+
+                var latestProfile: UserProfileData? = null
+                try {
+                    latestProfile = withContext(Dispatchers.IO) {
+                        ncApi.getUserProfile(credentials, profileGetUrl)
+                            .retry(DEFAULT_RETRIES)
+                            .blockingFirst()
+                            .ocs?.data
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to refresh profile after successful save", e)
+                }
+                if (latestProfile != null) {
+                    userInfo = latestProfile
+                }
+
+                // Leave edit mode only after every change succeeded and canonical data was loaded.
+                edit = false
+                showUserProfile()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val failedChange = (e as? ProfileSaveException)?.change
+                if (failedChange != null && failedChange.newScope == null) {
+                    items.firstOrNull { it.field == failedChange.field }?.validationError =
+                        R.string.profile_save_failed_check_value
+                }
+                adapter?.notifyDataSetChanged()
+                val message = if (failedChange != null) {
+                    String.format(resources.getString(R.string.failed_to_save), failedChange.field.fieldName)
+                } else {
+                    resources.getString(R.string.nc_common_error_sorry)
+                }
+                Snackbar.make(binding.root, message, Snackbar.LENGTH_LONG).show()
+                Log.e(
+                    TAG,
+                    "Failed to save profile change field=${failedChange?.field} key=${failedChange?.key}",
+                    e
+                )
+            } finally {
+                setSavingState(false)
+            }
+        }
+    }
+
+    private fun applySavedChange(profile: UserProfileData, change: PendingProfileChange) {
+        if (change.newScope != null) {
+            profile.setScopeByField(change.field, change.newScope)
+        } else {
+            profile.setValueByField(change.field, change.value)
+        }
+
+        if (change.field == Field.DISPLAYNAME && change.newScope == null) {
+            binding.userinfoFullName.text = change.value
+            refreshAvatarAfterLocalChange()
+        }
+        if (change.field == Field.PROFILE_ENABLED) {
+            isProfileEnabled = change.value == "1"
+        }
+    }
+
+    private fun setSavingState(saving: Boolean) {
+        isSaving = saving
+        binding.userinfoList.alpha = if (saving) SAVING_ALPHA else ENABLED_ALPHA
+        adapter?.notifyDataSetChanged()
+        invalidateOptionsMenu()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -748,44 +855,14 @@ class ProfileActivity : BaseActivity() {
         DisplayUtils.loadAvatarImage(user, binding?.avatarImage, true)
     }
 
-    fun saveScope(item: UserInfoDetailsItem, userInfo: UserProfileData?) {
-        val credentials = ApiUtils.getCredentials(currentUser!!.username, currentUser!!.token)
-        ncApi.setUserData(
-            credentials,
-            ApiUtils.getUrlForUserData(currentUser!!.baseUrl!!, currentUser!!.userId!!),
-            item.field.scopeName,
-            item.scope!!.id
-        )
-            .retry(DEFAULT_RETRIES)
-            .subscribeOn(Schedulers.io())
-            .observeOn(AndroidSchedulers.mainThread())
-            .subscribe(object : Observer<GenericOverall> {
-                override fun onSubscribe(d: Disposable) {
-                    // unused atm
-                }
-
-                override fun onNext(userProfileOverall: GenericOverall) {
-                    Log.d(TAG, "Successfully saved: " + item.scope!!.id + " as " + item.field.scopeName)
-                }
-
-                override fun onError(e: Throwable) {
-                    item.scope = userInfo?.getScopeByField(item.field)
-                    Log.e(TAG, "Failed to saved: " + item.scope!!.id + " as " + item.field.scopeName, e)
-                }
-
-                override fun onComplete() {
-                    // unused atm
-                }
-            })
-    }
-
     class UserInfoDetailsItem(
         @field:DrawableRes @param:DrawableRes
         var icon: Int,
         var text: String?,
         var hint: String,
         val field: Field,
-        var scope: Scope?
+        var scope: Scope?,
+        @param:StringRes var validationError: Int? = null
     )
 
     class UserInfoAdapter(
@@ -828,6 +905,7 @@ class ProfileActivity : BaseActivity() {
             return ViewHolder(composeView)
         }
 
+        @Suppress("Detekt.LongMethod")
         override fun onBindViewHolder(holder: ViewHolder, position: Int) {
             val item: UserInfoDetailsItem = if (profileActivity.edit) {
                 displayList!![position]
@@ -846,12 +924,19 @@ class ProfileActivity : BaseActivity() {
                     icon = item.icon,
                     text = item.text.orEmpty(),
                     hint = item.hint,
-                    scope = item.scope
+                    scope = item.scope,
+                    error = item.validationError?.let { profileActivity.getString(it) }
                 )
                 val listeners = UserInfoDetailListeners(
                     onTextChange = { newText ->
                         if (profileActivity.edit) {
-                            displayList!![position].text = newText
+                            val changedItem = displayList!![position]
+                            val hadError = changedItem.validationError != null
+                            changedItem.text = newText
+                            changedItem.validationError = null
+                            if (hadError) {
+                                notifyItemChanged(position)
+                            }
                         } else {
                             filteredDisplayList[position].text = newText
                         }
@@ -864,7 +949,8 @@ class ProfileActivity : BaseActivity() {
                             data = itemData,
                             listeners = listeners,
                             position = itemPosition,
-                            enabled = profileActivity.editableFields.contains(item.field.toString().lowercase()),
+                            enabled = profileActivity.editableFields.contains(item.field.toString().lowercase()) &&
+                                !profileActivity.isSaving,
                             multiLine = item.field == Field.BIOGRAPHY
                         )
                     }
@@ -927,5 +1013,8 @@ class ProfileActivity : BaseActivity() {
         private const val DEFAULT_CACHE_SIZE: Int = 20
         private const val DEFAULT_RETRIES: Long = 3
         private const val KEY_EDIT_MODE = "edit_mode"
+        private const val SAVING_ALPHA = 0.6f
+        private const val ENABLED_ALPHA = 1f
+        private val HTTP_SUCCESS_RANGE = 200..299
     }
 }

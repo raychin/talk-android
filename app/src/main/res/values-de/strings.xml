@@ -787,4 +787,15 @@
         <item quantity="one">%d Stimme</item>
         <item quantity="other">%d Stimmen</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Ungültige E-Mail-Adresse</string>
+    <string name="profile_invalid_phone">Ungültige Telefonnummer. Gib eine gültige Nummer mit internationaler Ländervorwahl ein, z. B. +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Ungültige Website. Gib eine vollständige URL ein, die mit http:// oder https:// beginnt, z. B. https://example.com</string>
+    <string name="profile_fix_invalid_fields">Bitte korrigiere die ungültigen Felder, bevor du speicherst.</string>
+    <string name="profile_saving">Speichern…</string>
+    <string name="profile_save_failed_check_value">Speichern fehlgeschlagen. Prüfe diesen Wert und versuche es erneut.</string>
+    <string name="profile_invalid_twitter">Ungültiger X-(Twitter-)Benutzername. Verwende 2–15 Buchstaben, Ziffern oder Unterstriche, optional mit einem führenden @.</string>
+    <string name="profile_invalid_bluesky">Ungültiger Bluesky-Handle. Gib einen Handle wie name.bsky.social oder eine gültige Domain ein.</string>
+    <string name="profile_invalid_fediverse">Ungültiger Fediverse-Handle. Gib eine username@instance-Adresse ein, z. B. @user@example.com.</string>
 </resources>

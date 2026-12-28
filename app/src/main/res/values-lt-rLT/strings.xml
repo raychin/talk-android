@@ -409,4 +409,15 @@
         <item quantity="many">%d balsų</item>
         <item quantity="other">%d balsas</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Neteisingas el. pašto adresas</string>
+    <string name="profile_invalid_phone">Neteisingas telefono numeris. Įveskite galiojantį telefono numerį su tarptautiniu šalies kodu, pvz., +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Neteisinga svetainė. Įveskite visą URL, prasidedantį http:// arba https://, pvz., https://example.com</string>
+    <string name="profile_fix_invalid_fields">Prieš išsaugodami ištaisykite neteisingus laukus.</string>
+    <string name="profile_saving">Išsaugoma…</string>
+    <string name="profile_save_failed_check_value">Nepavyko išsaugoti. Patikrinkite šią reikšmę ir bandykite dar kartą.</string>
+    <string name="profile_invalid_twitter">Neteisingas X (Twitter) naudotojo vardas. Naudokite 2–15 raidžių, skaičių arba pabraukimų, neprivalomai su @ pradžioje.</string>
+    <string name="profile_invalid_bluesky">Neteisingas Bluesky identifikatorius. Įveskite identifikatorių, pvz., name.bsky.social, arba galiojantį domeną.</string>
+    <string name="profile_invalid_fediverse">Neteisingas Fediverse identifikatorius. Įveskite adresą username@instance, pvz., @user@example.com.</string>
 </resources>

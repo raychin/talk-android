@@ -543,4 +543,15 @@
     <string name="userinfo_no_info_headline">Osebni podatki še niso vpisani</string>
     <string name="userinfo_no_info_text">Dodajte ime, slike in podrobnosti na profilno stran.</string>
     <string name="whats_your_status">Kako želite nastaviti stanje?</string>
-    </resources>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Neveljaven e-poštni naslov</string>
+    <string name="profile_invalid_phone">Neveljavna telefonska številka. Vnesite veljavno telefonsko številko z mednarodno klicno kodo, na primer +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Neveljavno spletno mesto. Vnesite celoten URL, ki se začne s http:// ali https://, na primer https://example.com</string>
+    <string name="profile_fix_invalid_fields">Pred shranjem popravite neveljavna polja.</string>
+    <string name="profile_saving">Shranjevanje…</string>
+    <string name="profile_save_failed_check_value">Shranjevanje ni uspelo. Preverite to vrednost in poskusite znova.</string>
+    <string name="profile_invalid_twitter">Neveljavno uporabniško ime X (Twitter). Uporabite 2–15 črk, števk ali podčrtajev, neobvezno z začetnim @.</string>
+    <string name="profile_invalid_bluesky">Neveljaven identifikator Bluesky. Vnesite identifikator, kot je name.bsky.social, ali veljavno domeno.</string>
+    <string name="profile_invalid_fediverse">Neveljaven identifikator Fediverse. Vnesite naslov username@instance, na primer @user@example.com.</string>
+</resources>

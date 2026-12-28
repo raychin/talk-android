@@ -516,4 +516,15 @@
         <item quantity="few">%d glasa</item>
         <item quantity="other">%d glasova</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Nevažeća email adresa</string>
+    <string name="profile_invalid_phone">Nevažeći telefonski broj. Unesite valjan telefonski broj s međunarodnim pozivnim brojem države, npr. +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Nevažeća web stranica. Unesite potpuni URL koji počinje s http:// ili https://, npr. https://example.com</string>
+    <string name="profile_fix_invalid_fields">Ispravite nevažeća polja prije spremanja.</string>
+    <string name="profile_saving">Spremanje…</string>
+    <string name="profile_save_failed_check_value">Spremanje nije uspjelo. Provjerite ovu vrijednost i pokušajte ponovno.</string>
+    <string name="profile_invalid_twitter">Nevažeće X (Twitter) korisničko ime. Upotrijebite 2–15 slova, znamenki ili donjih crta, neobavezno s početnim @.</string>
+    <string name="profile_invalid_bluesky">Nevažeća Bluesky ručka. Unesite ručku poput name.bsky.social ili važeću domenu.</string>
+    <string name="profile_invalid_fediverse">Nevažeća Fediverse ručka. Unesite adresu username@instance, npr. @user@example.com.</string>
 </resources>

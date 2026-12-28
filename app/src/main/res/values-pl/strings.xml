@@ -787,4 +787,15 @@
         <item quantity="many">%d głosów</item>
         <item quantity="other">%d głosów</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Nieprawidłowy adres e-mail</string>
+    <string name="profile_invalid_phone">Nieprawidłowy numer telefonu. Wprowadź prawidłowy numer z międzynarodowym kodem kraju, np. +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Nieprawidłowa strona internetowa. Wprowadź pełny adres URL zaczynający się od http:// lub https://, np. https://example.com</string>
+    <string name="profile_fix_invalid_fields">Popraw nieprawidłowe pola przed zapisaniem.</string>
+    <string name="profile_saving">Zapisywanie…</string>
+    <string name="profile_save_failed_check_value">Nie udało się zapisać. Sprawdź tę wartość i spróbuj ponownie.</string>
+    <string name="profile_invalid_twitter">Nieprawidłowa nazwa użytkownika X (Twitter). Użyj 2–15 liter, cyfr lub podkreślników, opcjonalnie z początkowym @.</string>
+    <string name="profile_invalid_bluesky">Nieprawidłowy identyfikator Bluesky. Wprowadź identyfikator taki jak name.bsky.social lub prawidłową domenę.</string>
+    <string name="profile_invalid_fediverse">Nieprawidłowy identyfikator Fediverse. Wprowadź adres username@instance, np. @user@example.com.</string>
 </resources>

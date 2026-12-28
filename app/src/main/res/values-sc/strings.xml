@@ -411,4 +411,15 @@
     <string name="userinfo_no_info_text">Agiunghe nùmene, fotografia e detàllios de cuntatu in su profilu tuo.</string>
     <string name="video_call">Mutida de vìdeo</string>
     <string name="whats_your_status">Cale est s\'istadu tuo?</string>
-    </resources>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Indiritzu email non bàlidu</string>
+    <string name="profile_invalid_phone">Nùmeru de telefone non bàlidu. Inserta un nùmeru vàlidu cun su prefissu internatzionale, pro esempru +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Situ web non bàlidu. Inserta un URL cumpletu chi cumintzat cun http:// o https://, pro esempru https://example.com</string>
+    <string name="profile_fix_invalid_fields">Currege sos campos non bàlidos in antis de sarvare.</string>
+    <string name="profile_saving">Sarvende…</string>
+    <string name="profile_save_failed_check_value">Sarbamentu faddidu. Controlla custu valore e torra a proare.</string>
+    <string name="profile_invalid_twitter">Nùmene de utente X (Twitter) non bàlidu. Usa da 2 a 15 letras, tzifras o underscore, eventualmente comintzende cun @.</string>
+    <string name="profile_invalid_bluesky">Identificativu Bluesky non bàlidu. Inserta un identificativu comente name.bsky.social o un domìniu vàlidu.</string>
+    <string name="profile_invalid_fediverse">Identificativu Fediverse non bàlidu. Inserta un indiritzu username@instance, pro esempru @user@example.com.</string>
+</resources>

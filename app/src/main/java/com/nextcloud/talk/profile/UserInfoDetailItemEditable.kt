@@ -83,6 +83,12 @@ fun UserInfoDetailItemEditable(
             label = { Text(data.hint) },
             enabled = enabled,
             singleLine = !multiLine,
+            isError = data.error != null,
+            supportingText = if (data.error != null) {
+                { Text(data.error) }
+            } else {
+                null
+            },
             keyboardOptions = KeyboardOptions(imeAction = if (multiLine) ImeAction.Default else ImeAction.Next),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = MaterialTheme.colorScheme.primary,

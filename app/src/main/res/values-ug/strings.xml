@@ -757,4 +757,15 @@
         <item quantity="one">%d vote</item>
         <item quantity="other">%d بېلەت</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">ئېلخەت ئادرېسى ئىناۋەتسىز</string>
+    <string name="profile_invalid_phone">تېلېفون نومۇرى ئىناۋەتسىز. خەلقئارا دۆلەت كودى بىلەن ئىناۋەتلىك تېلېفون نومۇرى كىرگۈزۈڭ، مەسىلەن +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">توربېكەت ئىناۋەتسىز. http:// ياكى https:// بىلەن باشلانغان تولۇق URL كىرگۈزۈڭ، مەسىلەن https://example.com</string>
+    <string name="profile_fix_invalid_fields">ساقلاشتىن بۇرۇن ئىناۋەتسىز رايونلارنى تۈزىتىڭ.</string>
+    <string name="profile_saving">ساقلىنىۋاتىدۇ…</string>
+    <string name="profile_save_failed_check_value">ساقلاش مەغلۇپ بولدى. بۇ قىممەتنى تەكشۈرۈپ قايتا سىناڭ.</string>
+    <string name="profile_invalid_twitter">X (Twitter) ئىشلەتكۈچى ئىسمى ئىناۋەتسىز. 2–15 ھەرپ، سان ياكى ئاستى سىزىق ئىشلىتىڭ، باشىدا @ بولسا بولىدۇ.</string>
+    <string name="profile_invalid_bluesky">Bluesky بەلگىسى ئىناۋەتسىز. name.bsky.social غا ئوخشاش بەلگە ياكى ئىناۋەتلىك دائىرە كىرگۈزۈڭ.</string>
+    <string name="profile_invalid_fediverse">Fediverse بەلگىسى ئىناۋەتسىز. username@instance ئادرېسىنى كىرگۈزۈڭ، مەسىلەن @user@example.com.</string>
 </resources>

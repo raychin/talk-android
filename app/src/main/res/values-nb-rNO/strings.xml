@@ -654,4 +654,15 @@
         <item quantity="one">%d stemme</item>
         <item quantity="other">%d stemmer</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Ugyldig e-postadresse</string>
+    <string name="profile_invalid_phone">Ugyldig telefonnummer. Skriv inn et gyldig telefonnummer med internasjonalt landkode, for eksempel +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Ugyldig nettsted. Skriv inn en fullstendig URL som starter med http:// eller https://, for eksempel https://example.com</string>
+    <string name="profile_fix_invalid_fields">Rett opp de ugyldige feltene før du lagrer.</string>
+    <string name="profile_saving">Lagrer…</string>
+    <string name="profile_save_failed_check_value">Lagring mislyktes. Kontroller denne verdien og prøv igjen.</string>
+    <string name="profile_invalid_twitter">Ugyldig X (Twitter)-brukernavn. Bruk 2–15 bokstaver, tall eller understreker, eventuelt med innledende @.</string>
+    <string name="profile_invalid_bluesky">Ugyldig Bluesky-håndtering. Skriv inn en håndtering som name.bsky.social eller et gyldig domene.</string>
+    <string name="profile_invalid_fediverse">Ugyldig Fediverse-håndtering. Skriv inn en username@instance-adresse, for eksempel @user@example.com.</string>
 </resources>

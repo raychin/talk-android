@@ -522,4 +522,15 @@
     <plurals name="polls_amount_voters">
         <item quantity="other">%d 표</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">이메일 주소가 올바르지 않습니다</string>
+    <string name="profile_invalid_phone">전화번호가 올바르지 않습니다. 국가 코드를 포함한 올바른 전화번호를 입력하세요(예: +86 138 0000 0000).</string>
+    <string name="profile_invalid_website">웹사이트가 올바르지 않습니다. http:// 또는 https://로 시작하는 전체 URL을 입력하세요(예: https://example.com).</string>
+    <string name="profile_fix_invalid_fields">저장하기 전에 잘못된 항목을 수정하세요.</string>
+    <string name="profile_saving">저장 중…</string>
+    <string name="profile_save_failed_check_value">저장하지 못했습니다. 이 값을 확인한 후 다시 시도하세요.</string>
+    <string name="profile_invalid_twitter">X(Twitter) 사용자 이름이 올바르지 않습니다. 2~15자의 영문자, 숫자 또는 밑줄을 사용하며 앞에 @를 붙일 수 있습니다.</string>
+    <string name="profile_invalid_bluesky">Bluesky 핸들이 올바르지 않습니다. name.bsky.social 또는 유효한 도메인을 입력하세요.</string>
+    <string name="profile_invalid_fediverse">Fediverse 핸들이 올바르지 않습니다. username@instance 형식의 주소를 입력하세요(예: @user@example.com).</string>
 </resources>

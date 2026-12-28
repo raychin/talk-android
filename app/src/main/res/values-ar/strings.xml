@@ -695,4 +695,15 @@
         <item quantity="many">%d أصوات</item>
         <item quantity="other">%d أصوات</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">عنوان البريد الإلكتروني غير صالح</string>
+    <string name="profile_invalid_phone">رقم الهاتف غير صالح. أدخل رقم هاتف صالحًا مع رمز البلد الدولي، مثل +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">الموقع الإلكتروني غير صالح. أدخل عنوان URL كاملًا يبدأ بـ http:// أو https://، مثل https://example.com</string>
+    <string name="profile_fix_invalid_fields">يُرجى تصحيح الحقول غير الصالحة قبل الحفظ.</string>
+    <string name="profile_saving">جارٍ الحفظ…</string>
+    <string name="profile_save_failed_check_value">فشل الحفظ. يُرجى التحقق من هذه القيمة والمحاولة مرة أخرى.</string>
+    <string name="profile_invalid_twitter">اسم مستخدم X (تويتر) غير صالح. استخدم من 2 إلى 15 حرفًا أو رقمًا أو شرطة سفلية، مع بداية اختيارية بـ @.</string>
+    <string name="profile_invalid_bluesky">معرّف Bluesky غير صالح. أدخل معرّفًا مثل name.bsky.social أو نطاقًا صالحًا.</string>
+    <string name="profile_invalid_fediverse">معرّف Fediverse غير صالح. أدخل عنوان username@instance، مثل @user@example.com.</string>
 </resources>

@@ -454,4 +454,15 @@
         <item quantity="one">%d ääni</item>
         <item quantity="other">%d ääntä</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Virheellinen sähköpostiosoite</string>
+    <string name="profile_invalid_phone">Virheellinen puhelinnumero. Anna kelvollinen puhelinnumero kansainvälisellä maakoodilla, esimerkiksi +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Virheellinen verkkosivusto. Anna täydellinen URL-osoite, joka alkaa http:// tai https://, esimerkiksi https://example.com</string>
+    <string name="profile_fix_invalid_fields">Korjaa virheelliset kentät ennen tallentamista.</string>
+    <string name="profile_saving">Tallennetaan…</string>
+    <string name="profile_save_failed_check_value">Tallennus epäonnistui. Tarkista tämä arvo ja yritä uudelleen.</string>
+    <string name="profile_invalid_twitter">Virheellinen X (Twitter) -käyttäjänimi. Käytä 2–15 kirjainta, numeroa tai alaviivaa, valinnaisesti alussa @.</string>
+    <string name="profile_invalid_bluesky">Virheellinen Bluesky-tunniste. Anna tunniste kuten name.bsky.social tai kelvollinen verkkotunnus.</string>
+    <string name="profile_invalid_fediverse">Virheellinen Fediverse-tunniste. Anna osoite username@instance, esimerkiksi @user@example.com.</string>
 </resources>

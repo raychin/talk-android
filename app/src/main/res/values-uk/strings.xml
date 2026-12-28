@@ -752,4 +752,15 @@
         <item quantity="many">%d голосів</item>
         <item quantity="other">%d голосів</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Неправильна адреса електронної пошти</string>
+    <string name="profile_invalid_phone">Неправильний номер телефону. Введіть дійсний номер із міжнародним кодом країни, наприклад +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Неправильний вебсайт. Введіть повну URL-адресу, що починається з http:// або https://, наприклад https://example.com</string>
+    <string name="profile_fix_invalid_fields">Виправте неправильні поля перед збереженням.</string>
+    <string name="profile_saving">Збереження…</string>
+    <string name="profile_save_failed_check_value">Не вдалося зберегти. Перевірте це значення та спробуйте ще раз.</string>
+    <string name="profile_invalid_twitter">Неправильний логін X (Twitter). Використовуйте 2–15 літер, цифр або підкреслень, можна починати з @.</string>
+    <string name="profile_invalid_bluesky">Неправильний ідентифікатор Bluesky. Введіть ідентифікатор, наприклад name.bsky.social, або дійсний домен.</string>
+    <string name="profile_invalid_fediverse">Неправильний ідентифікатор Fediverse. Введіть адресу username@instance, наприклад @user@example.com.</string>
 </resources>

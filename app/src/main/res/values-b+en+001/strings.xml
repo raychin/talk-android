@@ -785,4 +785,15 @@
         <item quantity="one">%d vote</item>
         <item quantity="other">%d votes</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Invalid email address</string>
+    <string name="profile_invalid_phone">Invalid phone number. Enter a valid phone number with the international country code, for example +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Invalid website. Enter a complete URL starting with http:// or https://, for example https://example.com</string>
+    <string name="profile_fix_invalid_fields">Please correct the invalid fields before saving.</string>
+    <string name="profile_saving">Saving…</string>
+    <string name="profile_save_failed_check_value">Save failed. Please check this value and try again.</string>
+    <string name="profile_invalid_twitter">Invalid X (Twitter) username. Use 2–15 letters, digits or underscores, optionally starting with @.</string>
+    <string name="profile_invalid_bluesky">Invalid Bluesky handle. Enter a handle such as name.bsky.social or a valid domain.</string>
+    <string name="profile_invalid_fediverse">Invalid Fediverse handle. Enter a username@instance address, for example @user@example.com.</string>
 </resources>

@@ -787,4 +787,15 @@
         <item quantity="many">%d галасоў</item>
         <item quantity="other">%d галасоў</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Няправільны адрас электроннай пошты</string>
+    <string name="profile_invalid_phone">Няправільны нумар тэлефона. Увядзіце сапраўдны нумар тэлефона з міжнародным кодам краіны, напрыклад +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Няправільны вэб-сайт. Увядзіце поўны URL, які пачынаецца з http:// або https://, напрыклад https://example.com</string>
+    <string name="profile_fix_invalid_fields">Выпраўце няправільныя палі перад захаваннем.</string>
+    <string name="profile_saving">Захаванне…</string>
+    <string name="profile_save_failed_check_value">Не ўдалося захаваць. Праверце гэта значэнне і паспрабуйце яшчэ раз.</string>
+    <string name="profile_invalid_twitter">Няправільнае імя карыстальніка X (Twitter). Выкарыстоўвайце 2–15 літар, лічбаў або сімвалаў падкрэслення, магчыма з пачатковым @.</string>
+    <string name="profile_invalid_bluesky">Няправільны ідэнтыфікатар Bluesky. Увядзіце ідэнтыфікатар, напрыклад name.bsky.social, або сапраўдны дамен.</string>
+    <string name="profile_invalid_fediverse">Няправільны ідэнтыфікатар Fediverse. Увядзіце адрас username@instance, напрыклад @user@example.com.</string>
 </resources>

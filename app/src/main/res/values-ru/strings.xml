@@ -768,4 +768,15 @@
         <item quantity="many">%d голосов</item>
         <item quantity="other">%d голосов</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Недействительный адрес электронной почты</string>
+    <string name="profile_invalid_phone">Недействительный номер телефона. Введите действительный номер с международным кодом страны, например +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Недействительный веб-сайт. Введите полный URL, начинающийся с http:// или https://, например https://example.com.</string>
+    <string name="profile_fix_invalid_fields">Исправьте недействительные поля перед сохранением.</string>
+    <string name="profile_saving">Сохранение…</string>
+    <string name="profile_save_failed_check_value">Не удалось сохранить. Проверьте это значение и повторите попытку.</string>
+    <string name="profile_invalid_twitter">Недействительное имя пользователя X (Twitter). Используйте 2–15 букв, цифр или подчеркиваний, необязательно с начальным @.</string>
+    <string name="profile_invalid_bluesky">Недействительный идентификатор Bluesky. Введите идентификатор, например name.bsky.social, или действительный домен.</string>
+    <string name="profile_invalid_fediverse">Недействительный идентификатор Fediverse. Введите адрес username@instance, например @user@example.com.</string>
 </resources>

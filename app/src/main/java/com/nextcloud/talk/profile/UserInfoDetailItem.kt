@@ -13,7 +13,8 @@ data class UserInfoDetailItemData(
     @param:DrawableRes val icon: Int,
     val text: String,
     val hint: String,
-    val scope: Scope?
+    val scope: Scope?,
+    val error: String? = null
 )
 
 data class UserInfoDetailListeners(val onTextChange: (String) -> Unit, val onScopeClick: (() -> Unit)?)

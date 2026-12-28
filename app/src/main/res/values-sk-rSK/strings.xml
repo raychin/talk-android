@@ -770,4 +770,15 @@
         <item quantity="many">%d hlasov</item>
         <item quantity="other">%d hlasov</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Neplatná e-mailová adresa</string>
+    <string name="profile_invalid_phone">Neplatné telefónne číslo. Zadajte platné telefónne číslo s medzinárodnou predvoľbou, napríklad +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Neplatná webová stránka. Zadajte úplnú adresu URL začínajúcu http:// alebo https://, napríklad https://example.com.</string>
+    <string name="profile_fix_invalid_fields">Pred uložením opravte neplatné polia.</string>
+    <string name="profile_saving">Ukladá sa…</string>
+    <string name="profile_save_failed_check_value">Uloženie zlyhalo. Skontrolujte túto hodnotu a skúste to znova.</string>
+    <string name="profile_invalid_twitter">Neplatné používateľské meno X (Twitter). Použite 2–15 písmen, číslic alebo podčiarknikov, voliteľne s úvodným @.</string>
+    <string name="profile_invalid_bluesky">Neplatný identifikátor Bluesky. Zadajte identifikátor ako name.bsky.social alebo platnú doménu.</string>
+    <string name="profile_invalid_fediverse">Neplatný identifikátor Fediverse. Zadajte adresu username@instance, napríklad @user@example.com.</string>
 </resources>

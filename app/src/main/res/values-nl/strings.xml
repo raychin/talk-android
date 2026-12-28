@@ -765,4 +765,15 @@ Kies er eentje van een provider.</string>
         <item quantity="one">%d stem</item>
         <item quantity="other">%d stemmen</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Ongeldig e-mailadres</string>
+    <string name="profile_invalid_phone">Ongeldig telefoonnummer. Voer een geldig telefoonnummer met internationale landcode in, bijvoorbeeld +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Ongeldige website. Voer een volledige URL in die begint met http:// of https://, bijvoorbeeld https://example.com</string>
+    <string name="profile_fix_invalid_fields">Corrigeer ongeldige velden voordat je opslaat.</string>
+    <string name="profile_saving">Opslaan…</string>
+    <string name="profile_save_failed_check_value">Opslaan is mislukt. Controleer deze waarde en probeer het opnieuw.</string>
+    <string name="profile_invalid_twitter">Ongeldige X (Twitter)-gebruikersnaam. Gebruik 2–15 letters, cijfers of onderstrepingstekens, optioneel beginnend met @.</string>
+    <string name="profile_invalid_bluesky">Ongeldige Bluesky-handle. Voer een handle in zoals name.bsky.social of een geldig domein.</string>
+    <string name="profile_invalid_fediverse">Ongeldige Fediverse-handle. Voer een username@instance-adres in, bijvoorbeeld @user@example.com.</string>
 </resources>

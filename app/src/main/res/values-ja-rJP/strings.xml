@@ -648,4 +648,15 @@
     <plurals name="polls_amount_voters">
         <item quantity="other">%d投票数</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">メールアドレスが無効です</string>
+    <string name="profile_invalid_phone">電話番号が無効です。国番号を含む有効な電話番号を入力してください（例：+86 138 0000 0000）。</string>
+    <string name="profile_invalid_website">ウェブサイトが無効です。http:// または https:// で始まる完全な URL を入力してください（例：https://example.com）。</string>
+    <string name="profile_fix_invalid_fields">保存する前に無効な項目を修正してください。</string>
+    <string name="profile_saving">保存中…</string>
+    <string name="profile_save_failed_check_value">保存に失敗しました。この値を確認して、もう一度お試しください。</string>
+    <string name="profile_invalid_twitter">X（Twitter）のユーザー名が無効です。2～15 文字の英数字またはアンダースコアを使用し、先頭に @ を付けられます。</string>
+    <string name="profile_invalid_bluesky">Bluesky のハンドルが無効です。name.bsky.social のようなハンドルまたは有効なドメインを入力してください。</string>
+    <string name="profile_invalid_fediverse">Fediverse のハンドルが無効です。username@instance 形式のアドレスを入力してください（例：@user@example.com）。</string>
 </resources>

@@ -1062,4 +1062,15 @@ How to translate with transifex:
     <string name="keep_alive_setting_description">保持後台連接，更快接收訊息</string>
     <string name="keep_alive_notification_title">Talk 服務</string>
     <string name="keep_alive_notification_text">點擊管理後台連接設定</string>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">電郵地址無效</string>
+    <string name="profile_invalid_phone">電話號碼無效。請輸入附國際區號的有效電話號碼，例如 +86 138 0000 0000。</string>
+    <string name="profile_invalid_website">網站無效。請輸入以 http:// 或 https:// 開頭的完整網址，例如 https://example.com</string>
+    <string name="profile_fix_invalid_fields">儲存前請修正無效的欄位。</string>
+    <string name="profile_saving">正在儲存…</string>
+    <string name="profile_save_failed_check_value">儲存失敗。請檢查此值後重試。</string>
+    <string name="profile_invalid_twitter">無效的 X（Twitter）使用者名稱。請使用 2–15 位字母、數字或底線，可以 @ 開頭。</string>
+    <string name="profile_invalid_bluesky">無效的 Bluesky 帳號識別碼。請輸入類似 name.bsky.social 的識別碼或有效網域。</string>
+    <string name="profile_invalid_fediverse">無效的 Fediverse 帳號識別碼。請輸入 username@instance 格式的地址，例如 @user@example.com。</string>
 </resources>

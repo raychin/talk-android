@@ -777,4 +777,15 @@
         <item quantity="one">%d vote</item>
         <item quantity="other">%d kura</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Barua pepe si sahihi</string>
+    <string name="profile_invalid_phone">Namba ya simu si sahihi. Weka namba sahihi ya simu pamoja na msimbo wa nchi, kwa mfano +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Tovuti si sahihi. Weka URL kamili inayoanza na http:// au https://, kwa mfano https://example.com</string>
+    <string name="profile_fix_invalid_fields">Tafadhali rekebisha sehemu zisizo sahihi kabla ya kuhifadhi.</string>
+    <string name="profile_saving">Inahifadhi…</string>
+    <string name="profile_save_failed_check_value">Kuhifadhi kumeshindwa. Angalia thamani hii na ujaribu tena.</string>
+    <string name="profile_invalid_twitter">Jina la mtumiaji la X (Twitter) si sahihi. Tumia herufi, tarakimu au alama ya chini 2–15, ikiamkiwa na @ mwanzoni.</string>
+    <string name="profile_invalid_bluesky">Kitambulisho cha Bluesky si sahihi. Weka kitambulisho kama name.bsky.social au kikoa sahihi.</string>
+    <string name="profile_invalid_fediverse">Kitambulisho cha Fediverse si sahihi. Weka anwani ya username@instance, kwa mfano @user@example.com.</string>
 </resources>

@@ -504,4 +504,15 @@
         <item quantity="one">%d απάντηση</item>
         <item quantity="other">%d απαντήσεις</item>
     </plurals>
-    </resources>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Μη έγκυρη διεύθυνση email</string>
+    <string name="profile_invalid_phone">Μη έγκυρος αριθμός τηλεφώνου. Εισαγάγετε έναν έγκυρο αριθμό τηλεφώνου με τον διεθνή κωδικό χώρας, για παράδειγμα +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Μη έγκυρος ιστότοπος. Εισαγάγετε μια πλήρη διεύθυνση URL που ξεκινά με http:// ή https://, για παράδειγμα https://example.com</string>
+    <string name="profile_fix_invalid_fields">Διορθώστε τα μη έγκυρα πεδία πριν από την αποθήκευση.</string>
+    <string name="profile_saving">Αποθήκευση…</string>
+    <string name="profile_save_failed_check_value">Η αποθήκευση απέτυχε. Ελέγξτε αυτή την τιμή και δοκιμάστε ξανά.</string>
+    <string name="profile_invalid_twitter">Μη έγκυρο όνομα χρήστη X (Twitter). Χρησιμοποιήστε 2–15 γράμματα, ψηφία ή κάτω παύλες, προαιρετικά με αρχικό @.</string>
+    <string name="profile_invalid_bluesky">Μη έγκυρο αναγνωριστικό Bluesky. Εισαγάγετε ένα αναγνωριστικό όπως name.bsky.social ή έναν έγκυρο τομέα.</string>
+    <string name="profile_invalid_fediverse">Μη έγκυρο αναγνωριστικό Fediverse. Εισαγάγετε μια διεύθυνση username@instance, για παράδειγμα @user@example.com.</string>
+</resources>

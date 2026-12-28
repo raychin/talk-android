@@ -531,4 +531,15 @@
         <item quantity="one">%dгласувания </item>
         <item quantity="other">%d гласувания</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Невалиден имейл адрес</string>
+    <string name="profile_invalid_phone">Невалиден телефонен номер. Въведете валиден телефонен номер с международен код на държавата, например +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Невалиден уебсайт. Въведете пълен URL адрес, започващ с http:// или https://, например https://example.com</string>
+    <string name="profile_fix_invalid_fields">Моля, коригирайте невалидните полета преди запазване.</string>
+    <string name="profile_saving">Запазване…</string>
+    <string name="profile_save_failed_check_value">Запазването е неуспешно. Проверете тази стойност и опитайте отново.</string>
+    <string name="profile_invalid_twitter">Невалидно потребителско име в X (Twitter). Използвайте 2–15 букви, цифри или долни черти, по избор с начален @.</string>
+    <string name="profile_invalid_bluesky">Невалиден идентификатор в Bluesky. Въведете име като name.bsky.social или валиден домейн.</string>
+    <string name="profile_invalid_fediverse">Невалиден идентификатор във Fediverse. Въведете адрес username@instance, например @user@example.com.</string>
 </resources>

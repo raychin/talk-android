@@ -790,4 +790,15 @@
         <item quantity="many">%d votos</item>
         <item quantity="other">%d votos</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Dirección de correo electrónico no válida</string>
+    <string name="profile_invalid_phone">Número de teléfono no válido. Introduce un número válido con el prefijo internacional, por ejemplo +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Sitio web no válido. Introduce una URL completa que empiece por http:// o https://, por ejemplo https://example.com</string>
+    <string name="profile_fix_invalid_fields">Corrige los campos no válidos antes de guardar.</string>
+    <string name="profile_saving">Guardando…</string>
+    <string name="profile_save_failed_check_value">Error al guardar. Comprueba este valor e inténtalo de nuevo.</string>
+    <string name="profile_invalid_twitter">Nombre de usuario de X (Twitter) no válido. Usa de 2 a 15 letras, dígitos o guiones bajos, opcionalmente comenzando por @.</string>
+    <string name="profile_invalid_bluesky">Identificador de Bluesky no válido. Introduce un identificador como name.bsky.social o un dominio válido.</string>
+    <string name="profile_invalid_fediverse">Identificador de Fediverse no válido. Introduce una dirección username@instance, por ejemplo @user@example.com.</string>
 </resources>

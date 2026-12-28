@@ -785,4 +785,15 @@
         <item quantity="one">%d oy</item>
         <item quantity="other">%d oy</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Geçersiz e-posta adresi</string>
+    <string name="profile_invalid_phone">Geçersiz telefon numarası. Uluslararası ülke koduyla geçerli bir telefon numarası girin, örneğin +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Geçersiz web sitesi. http:// veya https:// ile başlayan tam bir URL girin, örneğin https://example.com</string>
+    <string name="profile_fix_invalid_fields">Kaydetmeden önce geçersiz alanları düzeltin.</string>
+    <string name="profile_saving">Kaydediliyor…</string>
+    <string name="profile_save_failed_check_value">Kaydedilemedi. Bu değeri kontrol edip tekrar deneyin.</string>
+    <string name="profile_invalid_twitter">Geçersiz X (Twitter) kullanıcı adı. İsteğe bağlı olarak @ ile başlayan 2–15 harf, rakam veya alt çizgi kullanın.</string>
+    <string name="profile_invalid_bluesky">Geçersiz Bluesky tanıtıcısı. name.bsky.social gibi bir tanıtıcı veya geçerli bir alan adı girin.</string>
+    <string name="profile_invalid_fediverse">Geçersiz Fediverse tanıtıcısı. username@instance biçiminde bir adres girin, örneğin @user@example.com.</string>
 </resources>

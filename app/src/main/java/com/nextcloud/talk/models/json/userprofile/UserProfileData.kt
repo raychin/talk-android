@@ -151,4 +151,42 @@ data class UserProfileData(
             ProfileActivity.Field.BLUESKY -> blueskyScope
             else -> null
         }
+
+    fun setValueByField(field: ProfileActivity.Field, value: String) {
+        when (field) {
+            ProfileActivity.Field.EMAIL -> email = value
+            ProfileActivity.Field.DISPLAYNAME -> displayName = value
+            ProfileActivity.Field.PHONE -> phone = value
+            ProfileActivity.Field.ADDRESS -> address = value
+            ProfileActivity.Field.WEBSITE -> website = value
+            ProfileActivity.Field.TWITTER -> twitter = value
+            ProfileActivity.Field.BIOGRAPHY -> biography = value
+            ProfileActivity.Field.FEDIVERSE -> fediverse = value
+            ProfileActivity.Field.HEADLINE -> headline = value
+            ProfileActivity.Field.ORGANISATION -> organisation = value
+            ProfileActivity.Field.PROFILE_ENABLED -> profileEnabled = value
+            ProfileActivity.Field.PRONOUNS -> pronouns = value
+            ProfileActivity.Field.ROLE -> role = value
+            ProfileActivity.Field.BLUESKY -> bluesky = value
+        }
+    }
+
+    fun setScopeByField(field: ProfileActivity.Field, value: Scope?) {
+        when (field) {
+            ProfileActivity.Field.EMAIL -> emailScope = value
+            ProfileActivity.Field.DISPLAYNAME -> displayNameScope = value
+            ProfileActivity.Field.PHONE -> phoneScope = value
+            ProfileActivity.Field.ADDRESS -> addressScope = value
+            ProfileActivity.Field.WEBSITE -> websiteScope = value
+            ProfileActivity.Field.TWITTER -> twitterScope = value
+            ProfileActivity.Field.BIOGRAPHY -> biographyScope = value
+            ProfileActivity.Field.FEDIVERSE -> fediverseScope = value
+            ProfileActivity.Field.HEADLINE -> headlineScope = value
+            ProfileActivity.Field.ORGANISATION -> organisationScope = value
+            ProfileActivity.Field.PROFILE_ENABLED -> profileEnabledScope = value
+            ProfileActivity.Field.PRONOUNS -> pronounsScope = value
+            ProfileActivity.Field.ROLE -> roleScope = value
+            ProfileActivity.Field.BLUESKY -> blueskyScope = value
+        }
+    }
 }

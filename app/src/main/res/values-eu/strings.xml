@@ -610,4 +610,15 @@
         <item quantity="one">Boto %d</item>
         <item quantity="other">%d boto</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Helbide elektroniko baliogabea</string>
+    <string name="profile_invalid_phone">Telefono zenbaki baliogabea. Sartu baliozko telefono zenbakia nazioarteko herrialde-kodearekin, adibidez +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Webgune baliogabea. Sartu http:// edo https:// hasierako URL oso bat, adibidez https://example.com</string>
+    <string name="profile_fix_invalid_fields">Zuzendu eremu baliogabeak gorde aurretik.</string>
+    <string name="profile_saving">Gordetzen…</string>
+    <string name="profile_save_failed_check_value">Ezin izan da gorde. Egiaztatu balio hau eta saiatu berriro.</string>
+    <string name="profile_invalid_twitter">X (Twitter) erabiltzaile-izena baliogabea. Erabili 2–15 letra, digitu edo azpimarra, aukeran @-rekin hasita.</string>
+    <string name="profile_invalid_bluesky">Bluesky identifikatzaile baliogabea. Sartu name.bsky.social moduko identifikatzailea edo baliozko domeinu bat.</string>
+    <string name="profile_invalid_fediverse">Fediverse identifikatzaile baliogabea. Sartu username@instance helbide bat, adibidez @user@example.com.</string>
 </resources>

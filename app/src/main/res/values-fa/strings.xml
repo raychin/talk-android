@@ -446,4 +446,15 @@
         <item quantity="one">%d vote</item>
         <item quantity="other">%d رای</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">نشانی ایمیل نامعتبر است</string>
+    <string name="profile_invalid_phone">شماره تلفن نامعتبر است. یک شماره تلفن معتبر همراه با کد کشور بین‌المللی وارد کنید، برای مثال +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">وب‌سایت نامعتبر است. یک نشانی کامل که با http:// یا https:// شروع می‌شود وارد کنید، برای مثال https://example.com</string>
+    <string name="profile_fix_invalid_fields">لطفاً پیش از ذخیره، فیلدهای نامعتبر را تصحیح کنید.</string>
+    <string name="profile_saving">در حال ذخیره…</string>
+    <string name="profile_save_failed_check_value">ذخیره ناموفق بود. لطفاً این مقدار را بررسی کرده و دوباره تلاش کنید.</string>
+    <string name="profile_invalid_twitter">نام کاربری X (توییتر) نامعتبر است. از ۲ تا ۱۵ حرف، رقم یا زیرخط استفاده کنید، اختیاری با @ در ابتدا.</string>
+    <string name="profile_invalid_bluesky">شناسه Bluesky نامعتبر است. شناسه‌ای مانند name.bsky.social یا یک دامنه معتبر وارد کنید.</string>
+    <string name="profile_invalid_fediverse">شناسه Fediverse نامعتبر است. نشانی username@instance را وارد کنید، برای مثال @user@example.com.</string>
 </resources>

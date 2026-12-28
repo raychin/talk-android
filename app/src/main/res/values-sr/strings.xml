@@ -757,4 +757,15 @@
         <item quantity="few">%d гласа</item>
         <item quantity="other">%d гласова</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Nevažeća imejl adresa</string>
+    <string name="profile_invalid_phone">Nevažeći broj telefona. Unesite važeći broj telefona sa međunarodnim pozivnim brojem zemlje, na primer +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Nevažeća veb lokacija. Unesite punu URL adresu koja počinje sa http:// ili https://, na primer https://example.com</string>
+    <string name="profile_fix_invalid_fields">Ispravite nevažeća polja pre čuvanja.</string>
+    <string name="profile_saving">Čuvanje…</string>
+    <string name="profile_save_failed_check_value">Čuvanje nije uspelo. Proverite ovu vrednost i pokušajte ponovo.</string>
+    <string name="profile_invalid_twitter">Nevažeće X (Twitter) korisničko ime. Koristite 2–15 slova, cifara ili donjih crta, opciono sa početnim @.</string>
+    <string name="profile_invalid_bluesky">Nevažeći Bluesky identifikator. Unesite identifikator kao name.bsky.social ili važeću domenu.</string>
+    <string name="profile_invalid_fediverse">Nevažeći Fediverse identifikator. Unesite adresu username@instance, na primer @user@example.com.</string>
 </resources>

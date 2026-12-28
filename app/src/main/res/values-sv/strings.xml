@@ -752,4 +752,15 @@
         <item quantity="one">%d röst</item>
         <item quantity="other">%d röster</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Ogiltig e-postadress</string>
+    <string name="profile_invalid_phone">Ogiltigt telefonnummer. Ange ett giltigt telefonnummer med internationell landskod, till exempel +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Ogiltig webbplats. Ange en fullständig URL som börjar med http:// eller https://, till exempel https://example.com</string>
+    <string name="profile_fix_invalid_fields">Rätta de ogiltiga fälten innan du sparar.</string>
+    <string name="profile_saving">Sparar…</string>
+    <string name="profile_save_failed_check_value">Det gick inte att spara. Kontrollera det här värdet och försök igen.</string>
+    <string name="profile_invalid_twitter">Ogiltigt X (Twitter)-användarnamn. Använd 2–15 bokstäver, siffror eller understreck, eventuellt med inledande @.</string>
+    <string name="profile_invalid_bluesky">Ogiltigt Bluesky-handtag. Ange ett handtag som name.bsky.social eller en giltig domän.</string>
+    <string name="profile_invalid_fediverse">Ogiltigt Fediverse-handtag. Ange en username@instance-adress, till exempel @user@example.com.</string>
 </resources>

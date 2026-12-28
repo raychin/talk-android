@@ -787,4 +787,15 @@
         <item quantity="one">%d hääl</item>
         <item quantity="other">%d häält</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Vigane e-posti aadress</string>
+    <string name="profile_invalid_phone">Vigane telefoninumber. Sisesta kehtiv telefoninumber koos rahvusvahelise suunakoodiga, näiteks +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Vigane veebileht. Sisesta täielik URL, mis algab aadressiga http:// või https://, näiteks https://example.com</string>
+    <string name="profile_fix_invalid_fields">Paranda vigased väljad enne salvestamist.</string>
+    <string name="profile_saving">Salvestamine…</string>
+    <string name="profile_save_failed_check_value">Salvestamine ebaõnnestus. Kontrolli seda väärtust ja proovi uuesti.</string>
+    <string name="profile_invalid_twitter">Vigane X (Twitter)i kasutajanimi. Kasuta 2–15 tähte, numbrit või alakriipsu, valikuliselt alguses @.</string>
+    <string name="profile_invalid_bluesky">Vigane Bluesky käepide. Sisesta käepide nagu name.bsky.social või kehtiv domeen.</string>
+    <string name="profile_invalid_fediverse">Vigane Fediverse käepide. Sisesta aadress username@instance, näiteks @user@example.com.</string>
 </resources>

@@ -765,4 +765,15 @@
         <item quantity="many">%d votes</item>
         <item quantity="other">%d votes</item>
     </plurals>
+
+    <!-- Profile validation -->
+    <string name="profile_invalid_email">Adresse e-mail invalide</string>
+    <string name="profile_invalid_phone">Numéro de téléphone invalide. Saisissez un numéro valide avec l\'indicatif international, par exemple +86 138 0000 0000.</string>
+    <string name="profile_invalid_website">Site web invalide. Saisissez une URL complète commençant par http:// ou https://, par exemple https://example.com.</string>
+    <string name="profile_fix_invalid_fields">Corrigez les champs invalides avant d\'enregistrer.</string>
+    <string name="profile_saving">Enregistrement…</string>
+    <string name="profile_save_failed_check_value">Échec de l\'enregistrement. Vérifiez cette valeur et réessayez.</string>
+    <string name="profile_invalid_twitter">Identifiant X (Twitter) non valide. Utilisez 2–15 lettres, chiffres ou traits de soulignement, éventuellement précédés de @.</string>
+    <string name="profile_invalid_bluesky">Identifiant Bluesky non valide. Saisissez un identifiant comme name.bsky.social ou un domaine valide.</string>
+    <string name="profile_invalid_fediverse">Identifiant Fediverse non valide. Saisissez une adresse username@instance, par exemple @user@example.com.</string>
 </resources>
