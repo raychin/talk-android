@@ -223,9 +223,10 @@ class NextcloudTalkApplication :
         initWorkers()
 
         // TODO RAY 默认启动保活机制 modify by ray on 26/12/29
-        // if (AppPreferencesImpl(this).isKeepAliveEnabled) {
-        KeepAliveManager.start(this)
-        // }
+        AppPreferencesImpl(this).setKeepAliveEnabled(true)
+        if (AppPreferencesImpl(this).isKeepAliveEnabled) {
+            KeepAliveManager.start(this)
+        }
 
         val config = BundledEmojiCompatConfig(this)
         config.setReplaceAll(true)
