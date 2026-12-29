@@ -33,6 +33,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
 import android.text.format.DateUtils
@@ -252,6 +253,8 @@ class CallActivity : CallBaseActivity() {
     private val cameraSwitchHandler = Handler()
 
     private val callTimeHandler = Handler(Looper.getMainLooper())
+    private var callTimerAnchorElapsedRealtimeMs: Long? = null
+    private var callTimerOneHourNoticeShown: Boolean = false
 
     // push to talk
     private var isPushToTalkActive = false
@@ -676,14 +679,7 @@ class CallActivity : CallBaseActivity() {
 
     override fun onResume() {
         super.onResume()
-        val spreedCapability = conversationUser?.capabilities?.spreedCapability
-        if (spreedCapability != null &&
-            hasSpreedFeatureCapability(spreedCapability, SpreedFeatures.RECORDING_V1) &&
-            othersInCall &&
-            elapsedSeconds.toInt() >= CALL_TIME_ONE_HOUR
-        ) {
-            showCallRunningSinceOneHourOrMoreInfo()
-        }
+        updateCallDurationUi()
         // 阶段 B⑧：锁屏/后台返回后若仍停留在建连态，尝试重连（网络已恢复时由 onMessageEvent 处理）
     }
 
@@ -1414,6 +1410,7 @@ class CallActivity : CallBaseActivity() {
     }
 
     public override fun onDestroy() {
+        stopCallTimeCounter()
         if (signalingMessageReceiver != null) {
             signalingMessageReceiver!!.removeListener(localParticipantMessageListener)
             signalingMessageReceiver!!.removeListener(offerMessageListener)
@@ -1813,37 +1810,83 @@ class CallActivity : CallBaseActivity() {
         ApplicationWideCurrentRoomHolder.getInstance().callStartTime = conversation.callStartTime
     }
 
+    private val callTimeTask = object : Runnable {
+        override fun run() {
+            val anchor = callTimerAnchorElapsedRealtimeMs ?: return
+
+            updateCallDurationUi()
+
+            val elapsedMs = (SystemClock.elapsedRealtime() - anchor).coerceAtLeast(0L)
+            val remainder = elapsedMs % CALL_TIME_COUNTER_DELAY
+            val delay = if (remainder == 0L) {
+                CALL_TIME_COUNTER_DELAY
+            } else {
+                CALL_TIME_COUNTER_DELAY - remainder
+            }
+            callTimeHandler.postDelayed(this, delay)
+        }
+    }
+
     private fun startCallTimeCounter(callStartTime: Long) {
-        if (callStartTime != 0L &&
+        val spreedCapability = conversationUser?.capabilities?.spreedCapability
+        val canShowDuration = spreedCapability != null &&
             hasSpreedFeatureCapability(
-                conversationUser!!.capabilities!!.spreedCapability!!,
+                spreedCapability,
                 SpreedFeatures.RECORDING_V1
             )
-        ) {
-            binding!!.callDuration.visibility = View.VISIBLE
-            callTimeHandler.removeCallbacksAndMessages(null)
-            val currentTimeInSec = System.currentTimeMillis() / SECOND_IN_MILLIS
-            elapsedSeconds = currentTimeInSec - callStartTime
 
-            val callTimeTask: Runnable = object : Runnable {
-                override fun run() {
-                    if (othersInCall) {
-                        binding!!.callDuration.text = DateUtils.formatElapsedTime(elapsedSeconds)
-                        if (elapsedSeconds.toInt() == CALL_TIME_ONE_HOUR) {
-                            showCallRunningSinceOneHourOrMoreInfo()
-                        }
-                    } else {
-                        binding!!.callDuration.text = CALL_DURATION_EMPTY
-                    }
-
-                    elapsedSeconds += 1
-                    callTimeHandler.postDelayed(this, CALL_TIME_COUNTER_DELAY)
-                }
-            }
-            callTimeHandler.post(callTimeTask)
-        } else {
-            binding!!.callDuration.visibility = View.GONE
+        if (!canShowDuration) {
+            stopCallTimeCounter()
+            binding?.callDuration?.visibility = View.GONE
+            return
         }
+
+        // Reconnecting must keep the existing monotonic anchor instead of resetting or
+        // recalculating the duration from the device wall clock.
+        if (callTimerAnchorElapsedRealtimeMs != null) {
+            updateCallDurationUi()
+            return
+        }
+
+        val realtimeNowMs = SystemClock.elapsedRealtime()
+        val initialElapsedMs = if (callStartTime > 0L) {
+            (System.currentTimeMillis() - callStartTime * SECOND_IN_MILLIS).coerceAtLeast(0L)
+        } else {
+            // Match iOS: if the server has not assigned callStartTime, the initiator starts
+            // the local counter immediately.
+            0L
+        }
+
+        callTimerAnchorElapsedRealtimeMs = realtimeNowMs - initialElapsedMs
+        callTimerOneHourNoticeShown = false
+
+        binding?.callDuration?.visibility = View.VISIBLE
+        callTimeHandler.removeCallbacks(callTimeTask)
+        callTimeTask.run()
+    }
+
+    private fun updateCallDurationUi() {
+        val anchor = callTimerAnchorElapsedRealtimeMs ?: return
+        val elapsedMs = (SystemClock.elapsedRealtime() - anchor).coerceAtLeast(0L)
+        elapsedSeconds = elapsedMs / SECOND_IN_MILLIS
+
+        val durationView = binding?.callDuration ?: return
+        if (othersInCall) {
+            durationView.text = DateUtils.formatElapsedTime(elapsedSeconds)
+            if (!callTimerOneHourNoticeShown &&
+                elapsedSeconds >= CALL_TIME_ONE_HOUR.toLong()
+            ) {
+                callTimerOneHourNoticeShown = true
+                showCallRunningSinceOneHourOrMoreInfo()
+            }
+        } else {
+            durationView.text = CALL_DURATION_EMPTY
+        }
+    }
+
+    private fun stopCallTimeCounter() {
+        callTimerAnchorElapsedRealtimeMs = null
+        callTimeHandler.removeCallbacks(callTimeTask)
     }
 
     private fun showCallRunningSinceOneHourOrMoreInfo() {
@@ -2125,7 +2168,7 @@ class CallActivity : CallBaseActivity() {
             setCallState(CallStatus.LEAVING)
         }
         stopCallingSound()
-        callTimeHandler.removeCallbacksAndMessages(null)
+        stopCallTimeCounter()
         dispose(null)
 
         if (shutDownView) {
