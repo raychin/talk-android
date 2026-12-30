@@ -1077,4 +1077,8 @@ How to translate with transifex:
     <string name="profile_invalid_twitter">Invalid X (Twitter) username. Use 2–15 letters, digits or underscores, optionally starting with @.</string>
     <string name="profile_invalid_bluesky">Invalid Bluesky handle. Enter a handle such as name.bsky.social or a valid domain.</string>
     <string name="profile_invalid_fediverse">Invalid Fediverse handle. Enter a username@instance address, for example @user@example.com.</string>
+
+    <!-- Portal contact links -->
+    <string name="portal_contact_link_invalid">The CLPS Portal link is invalid.</string>
+    <string name="portal_contact_no_browser">No browser is available to open this link.</string>
 </resources>

@@ -8,9 +8,13 @@
 
 package com.nextcloud.talk.contacts.components
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -48,6 +52,8 @@ import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.bumptech.glide.integration.compose.placeholder
 
+private const val TAG = "ContactItemRow"
+
 @OptIn(ExperimentalGlideComposeApi::class)
 @Suppress("LongMethod")
 @Composable
@@ -62,8 +68,34 @@ fun ContactItemRow(contact: AutocompleteUser, contactsViewModel: ContactsViewMod
                 onClick = {
                     if (contact.source == "portal") {
                         // 使用用系统浏览器打开链接 add by ray on 2026/01/30
-                        val intent = Intent(Intent.ACTION_VIEW, contact.portalItemJson?.sa_mob_url?.toUri())
-                        context.startActivity(intent)
+                        val url = contact.portalItemJson?.sa_mob_url
+                            ?.trim { it.isWhitespace() || it == '\uFEFF' }
+                            .orEmpty()
+                        val uri = url.toUri()
+                        val scheme = uri.scheme?.lowercase()
+                        if (url.isEmpty() ||
+                            scheme !in setOf("http", "https") ||
+                            uri.host.isNullOrBlank()
+                        ) {
+                            Log.w(TAG, "Invalid portal contact link, scheme=$scheme")
+                            Toast.makeText(context, R.string.portal_contact_link_invalid, Toast.LENGTH_LONG).show()
+                            return@clickable
+                        }
+
+                        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                            if (context !is Activity) {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                        }
+                        try {
+                            context.startActivity(intent)
+                        } catch (e: ActivityNotFoundException) {
+                            Log.w(TAG, "No browser available for portal contact link", e)
+                            Toast.makeText(context, R.string.portal_contact_no_browser, Toast.LENGTH_LONG).show()
+                        } catch (e: SecurityException) {
+                            Log.w(TAG, "Portal contact link is blocked", e)
+                            Toast.makeText(context, R.string.portal_contact_no_browser, Toast.LENGTH_LONG).show()
+                        }
                         return@clickable
                     }
                     if (!isAddParticipants.value) {

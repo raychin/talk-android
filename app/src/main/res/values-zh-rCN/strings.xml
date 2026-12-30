@@ -1073,4 +1073,8 @@ How to translate with transifex:
     <string name="profile_invalid_twitter">无效的 X（Twitter）用户名。请使用 2–15 位字母、数字或下划线，可以 @ 开头。</string>
     <string name="profile_invalid_bluesky">无效的 Bluesky 账号标识。请输入类似 name.bsky.social 的标识或有效域名。</string>
     <string name="profile_invalid_fediverse">无效的 Fediverse 账号标识。请输入 username@instance 格式的地址，例如 @user@example.com。</string>
+
+    <!-- Portal contact links -->
+    <string name="portal_contact_link_invalid">华钦门户链接无效</string>
+    <string name="portal_contact_no_browser">没有可用于打开此链接的浏览器。</string>
 </resources>
